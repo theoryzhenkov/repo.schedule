@@ -2,11 +2,11 @@ import { loadConfig } from "./config";
 import { getFreeBusy, createEvent } from "./calendar";
 import { computeSlots, validateDate } from "./availability";
 import { sendConfirmations } from "./email";
-import { join, resolve } from "path";
+import { resolve } from "path";
 
 const config = loadConfig();
 
-const PUBLIC_DIR = resolve(join(import.meta.dir, "..", "public"));
+const PUBLIC_DIR = resolve(import.meta.dir, "..", "public");
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
