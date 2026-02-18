@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Schedule · TheoR.net</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family:
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+        color: #111;
+        background: #fff;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      main {
+        max-width: 70ch;
+        margin: 0 auto;
+        padding: 2rem 1rem;
+      }
+
+      h1 {
+        font-size: 1.25rem;
+        font-weight: 700;
+        margin-bottom: 0.25rem;
+      }
+
+      .subtitle {
+        color: #666;
+        font-size: 0.875rem;
+        margin-bottom: 2rem;
+      }
+
+      a {
+        color: #005;
+      }
+      a:hover {
+        color: #00a;
+      }
+
+      /* Steps */
+      .step {
+        display: none;
+      }
+      .step.active {
+        display: block;
+      }
+
+      .step-label {
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #666;
+        margin-bottom: 0.75rem;
+      }
+
+      /* Back link */
+      .back {
+        display: inline-block;
+        font-size: 0.8125rem;
+        color: #666;
+        text-decoration: none;
+        margin-bottom: 1rem;
+        cursor: pointer;
+      }
+      .back:hover {
+        color: #111;
+      }
+
+      /* Calendar grid */
+      .cal-nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.75rem;
+      }
+      .cal-nav span {
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .cal-nav button {
+        background: none;
+        border: 1px solid #ccc;
+        padding: 0.25rem 0.5rem;
+        font-size: 0.8125rem;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .cal-nav button:hover {
+        border-color: #111;
+      }
+
+      .cal-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 1px;
+        border: 1px solid #ccc;
+        background: #ccc;
+      }
+
+      .cal-header {
+        background: #f8f8f8;
+        text-align: center;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        padding: 0.375rem 0;
+        color: #666;
+      }
+
+      .cal-day {
+        background: #fff;
+        text-align: center;
+        padding: 0.5rem 0;
+        font-size: 0.8125rem;
+        cursor: pointer;
+        transition: background 50ms ease-out;
+      }
+      .cal-day:hover {
+        background: #f0f0f0;
+      }
+      .cal-day.disabled {
+        color: #ccc;
+        cursor: default;
+        pointer-events: none;
+      }
+      .cal-day.today {
+        font-weight: 700;
+      }
+      .cal-day.selected {
+        background: #005;
+        color: #fff;
+      }
+      .cal-day.empty {
+        pointer-events: none;
+      }
+
+      /* Slots */
+      .slots-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        border: 1px solid #ccc;
+        background: #ccc;
+      }
+      .slot-btn {
+        display: block;
+        width: 100%;
+        background: #fff;
+        border: none;
+        padding: 0.625rem 0.75rem;
+        text-align: left;
+        font-size: 0.875rem;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background 50ms ease-out;
+      }
+      .slot-btn:hover {
+        background: #f0f0f0;
+      }
+
+      .slots-empty {
+        color: #666;
+        font-size: 0.875rem;
+        padding: 1rem 0;
+      }
+
+      .loading {
+        color: #666;
+        font-size: 0.875rem;
+      }
+
+      /* Form */
+      .form-group {
+        margin-bottom: 1rem;
+      }
+      .form-group label {
+        display: block;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        margin-bottom: 0.25rem;
+      }
+      .form-group input,
+      .form-group textarea {
+        width: 100%;
+        padding: 0.5rem;
+        border: 1px solid #ccc;
+        font-family: inherit;
+        font-size: 0.875rem;
+        background: #fff;
+        color: #111;
+      }
+      .form-group input:focus,
+      .form-group textarea:focus {
+        outline: none;
+        border-color: #005;
+      }
+      .form-group textarea {
+        resize: vertical;
+        min-height: 4rem;
+      }
+
+      .selected-time {
+        font-size: 0.875rem;
+        margin-bottom: 1rem;
+        padding: 0.5rem;
+        background: #f8f8f8;
+        border: 1px solid #e0e0e0;
+      }
+
+      .btn-submit {
+        background: #005;
+        color: #fff;
+        border: none;
+        padding: 0.5rem 1.25rem;
+        font-size: 0.875rem;
+        font-family: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn-submit:hover {
+        background: #003;
+      }
+      .btn-submit:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      /* Error & success */
+      .error {
+        color: #900;
+        font-size: 0.8125rem;
+        margin-top: 0.5rem;
+      }
+      .success {
+        font-size: 0.875rem;
+        line-height: 1.6;
+      }
+      .success strong {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="owner-name">Schedule a meeting</h1>
+      <p class="subtitle">
+        Pick a date and time that works for you. All times are in UTC.
+      </p>
+
+      <!-- Step 1: Date picker -->
+      <div id="step-date" class="step active">
+        <p class="step-label">Select a date</p>
+        <div class="cal-nav">
+          <button id="cal-prev">&larr;</button>
+          <span id="cal-title"></span>
+          <button id="cal-next">&rarr;</button>
+        </div>
+        <div id="cal-grid" class="cal-grid"></div>
+      </div>
+
+      <!-- Step 2: Slot picker -->
+      <div id="step-slots" class="step">
+        <a class="back" id="back-to-date">&larr; Back to calendar</a>
+        <p class="step-label">
+          Available times for <span id="slots-date"></span>
+        </p>
+        <div id="slots-container"></div>
+      </div>
+
+      <!-- Step 3: Booking form -->
+      <div id="step-form" class="step">
+        <a class="back" id="back-to-slots">&larr; Back to times</a>
+        <p class="step-label">Confirm your booking</p>
+        <div class="selected-time" id="selected-time"></div>
+        <form id="booking-form">
+          <div class="form-group">
+            <label for="guest-name">Name</label>
+            <input type="text" id="guest-name" required autocomplete="name" />
+          </div>
+          <div class="form-group">
+            <label for="guest-email">Email</label>
+            <input
+              type="email"
+              id="guest-email"
+              required
+              autocomplete="email"
+            />
+          </div>
+          <div class="form-group">
+            <label for="guest-notes"
+              >Notes
+              <span style="font-weight: 400; color: #666"
+                >(optional)</span
+              ></label
+            >
+            <textarea id="guest-notes"></textarea>
+          </div>
+          <button type="submit" class="btn-submit" id="btn-book">
+            Confirm booking
+          </button>
+          <div id="form-error" class="error"></div>
+        </form>
+      </div>
+
+      <!-- Step 4: Success -->
+      <div id="step-success" class="step">
+        <div class="success" id="success-message"></div>
+      </div>
+    </main>
+
+    <script>
+      const state = {
+        config: null,
+        viewYear: 0,
+        viewMonth: 0,
+        selectedDate: null,
+        selectedSlot: null,
+      };
+
+      const MONTHS = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+      ];
+      const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+      function el(tag, attrs, ...children) {
+        const e = document.createElement(tag);
+        if (attrs)
+          for (const [k, v] of Object.entries(attrs)) {
+            if (k === "className") e.className = v;
+            else if (k.startsWith("on"))
+              e.addEventListener(k.slice(2).toLowerCase(), v);
+            else e.setAttribute(k, v);
+          }
+        for (const c of children) {
+          if (typeof c === "string") e.appendChild(document.createTextNode(c));
+          else if (c) e.appendChild(c);
+        }
+        return e;
+      }
+
+      async function init() {
+        const res = await fetch("/api/config");
+        state.config = await res.json();
+        document.getElementById("owner-name").textContent =
+          "Schedule a meeting with " + state.config.ownerName;
+        const now = new Date();
+        state.viewYear = now.getUTCFullYear();
+        state.viewMonth = now.getUTCMonth();
+        renderCalendar();
+      }
+
+      function showStep(id) {
+        document
+          .querySelectorAll(".step")
+          .forEach((s) => s.classList.remove("active"));
+        document.getElementById(id).classList.add("active");
+      }
+
+      // Calendar rendering
+      function renderCalendar() {
+        const grid = document.getElementById("cal-grid");
+        document.getElementById("cal-title").textContent =
+          MONTHS[state.viewMonth] + " " + state.viewYear;
+
+        grid.replaceChildren();
+
+        // Day headers
+        for (const d of DAYS) {
+          grid.appendChild(el("div", { className: "cal-header" }, d));
+        }
+
+        const firstDay = new Date(Date.UTC(state.viewYear, state.viewMonth, 1));
+        const lastDay = new Date(
+          Date.UTC(state.viewYear, state.viewMonth + 1, 0),
+        );
+        const today = new Date();
+        today.setUTCHours(0, 0, 0, 0);
+
+        const maxDate = new Date(today);
+        maxDate.setUTCDate(
+          maxDate.getUTCDate() + (state.config?.maxDaysAhead || 30),
+        );
+
+        // Empty cells before first day
+        for (let i = 0; i < firstDay.getUTCDay(); i++) {
+          grid.appendChild(el("div", { className: "cal-day empty" }));
+        }
+
+        for (let d = 1; d <= lastDay.getUTCDate(); d++) {
+          const date = new Date(Date.UTC(state.viewYear, state.viewMonth, d));
+          const dateStr = date.toISOString().slice(0, 10);
+          const isWorkingDay = state.config?.workingDays.includes(
+            date.getUTCDay(),
+          );
+          const isPast = date < today;
+          const isFuture = date > maxDate;
+          const isToday = date.getTime() === today.getTime();
+          const disabled = !isWorkingDay || isPast || isFuture;
+
+          const classes = ["cal-day"];
+          if (disabled) classes.push("disabled");
+          if (isToday) classes.push("today");
+
+          const cell = el(
+            "div",
+            { className: classes.join(" "), "data-date": dateStr },
+            String(d),
+          );
+          if (!disabled) {
+            cell.addEventListener("click", () => selectDate(dateStr));
+          }
+          grid.appendChild(cell);
+        }
+      }
+
+      document.getElementById("cal-prev").addEventListener("click", () => {
+        state.viewMonth--;
+        if (state.viewMonth < 0) {
+          state.viewMonth = 11;
+          state.viewYear--;
+        }
+        renderCalendar();
+      });
+
+      document.getElementById("cal-next").addEventListener("click", () => {
+        state.viewMonth++;
+        if (state.viewMonth > 11) {
+          state.viewMonth = 0;
+          state.viewYear++;
+        }
+        renderCalendar();
+      });
+
+      // Slot selection
+      async function selectDate(dateStr) {
+        state.selectedDate = dateStr;
+        document.getElementById("slots-date").textContent = dateStr;
+        showStep("step-slots");
+
+        const container = document.getElementById("slots-container");
+        container.replaceChildren(
+          el("p", { className: "loading" }, "Loading available times..."),
+        );
+
+        try {
+          const res = await fetch(
+            "/api/slots?date=" + encodeURIComponent(dateStr),
+          );
+          const data = await res.json();
+
+          if (!res.ok) {
+            container.replaceChildren(
+              el("p", { className: "error" }, data.error),
+            );
+            return;
+          }
+
+          if (data.slots.length === 0) {
+            container.replaceChildren(
+              el(
+                "p",
+                { className: "slots-empty" },
+                "No available times for this date.",
+              ),
+            );
+            return;
+          }
+
+          const list = el("div", { className: "slots-list" });
+          for (const slot of data.slots) {
+            list.appendChild(
+              el(
+                "button",
+                {
+                  className: "slot-btn",
+                  onClick: () => selectSlot(slot.start, slot.display),
+                },
+                slot.display,
+              ),
+            );
+          }
+          container.replaceChildren(list);
+        } catch {
+          container.replaceChildren(
+            el(
+              "p",
+              { className: "error" },
+              "Failed to load times. Please try again.",
+            ),
+          );
+        }
+      }
+
+      function selectSlot(start, display) {
+        state.selectedSlot = { start, display };
+        document.getElementById("selected-time").textContent =
+          state.selectedDate + " \u00b7 " + display + " UTC";
+        document.getElementById("form-error").textContent = "";
+        showStep("step-form");
+      }
+
+      // Navigation
+      document
+        .getElementById("back-to-date")
+        .addEventListener("click", () => showStep("step-date"));
+      document
+        .getElementById("back-to-slots")
+        .addEventListener("click", () => showStep("step-slots"));
+
+      // Booking form
+      document
+        .getElementById("booking-form")
+        .addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const btn = document.getElementById("btn-book");
+          const errorEl = document.getElementById("form-error");
+          errorEl.textContent = "";
+          btn.disabled = true;
+          btn.textContent = "Booking...";
+
+          try {
+            const res = await fetch("/api/book", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                slot: state.selectedSlot.start,
+                name: document.getElementById("guest-name").value.trim(),
+                email: document.getElementById("guest-email").value.trim(),
+                notes:
+                  document.getElementById("guest-notes").value.trim() ||
+                  undefined,
+              }),
+            });
+
+            const data = await res.json();
+
+            if (!res.ok) {
+              errorEl.textContent = data.error;
+              btn.disabled = false;
+              btn.textContent = "Confirm booking";
+              return;
+            }
+
+            const msg = document.getElementById("success-message");
+            msg.replaceChildren(
+              el("strong", null, "Booking confirmed!"),
+              document.createElement("br"),
+              document.createElement("br"),
+              document.createTextNode(
+                state.selectedDate +
+                  " \u00b7 " +
+                  state.selectedSlot.display +
+                  " UTC",
+              ),
+              document.createElement("br"),
+              document.createElement("br"),
+              document.createTextNode(
+                "A calendar invite and confirmation email have been sent. You can close this page.",
+              ),
+            );
+            showStep("step-success");
+          } catch {
+            errorEl.textContent = "Something went wrong. Please try again.";
+            btn.disabled = false;
+            btn.textContent = "Confirm booking";
+          }
+        });
+
+      init();
+    </script>
+  </body>
+</html>
