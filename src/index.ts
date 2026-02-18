@@ -2,11 +2,11 @@ import { loadConfig } from "./config";
 import { getFreeBusy, createEvent } from "./calendar";
 import { computeSlots, validateDate } from "./availability";
 import { sendConfirmations } from "./email";
-import { join } from "path";
+import { join, resolve } from "path";
 
 const config = loadConfig();
 
-const PUBLIC_DIR = join(import.meta.dir, "..", "public");
+const PUBLIC_DIR = resolve(join(import.meta.dir, "..", "public"));
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -63,13 +63,24 @@ const server = Bun.serve({
         email?: string;
         notes?: string;
       };
+      const contentLength = parseInt(
+        req.headers.get("content-length") || "0",
+        10,
+      );
+      if (contentLength > 10_000) {
+        return error("Request body too large", 413);
+      }
+
       try {
         body = await req.json();
       } catch {
         return error("Invalid JSON body");
       }
 
-      const { slot, name, email, notes } = body;
+      const slot = body.slot?.trim();
+      const name = body.name?.trim().slice(0, 200);
+      const email = body.email?.trim().slice(0, 200);
+      const notes = body.notes?.trim().slice(0, 2000);
       if (!slot || !name || !email) {
         return error("Missing required fields: slot, name, email");
       }
@@ -96,7 +107,10 @@ const server = Bun.serve({
         const timeMax = `${slotDate}T23:59:59Z`;
         const busy = await getFreeBusy(config, timeMin, timeMax);
         const available = computeSlots(config, slotDate, busy);
-        const stillFree = available.some((s) => s.start === slot);
+        const slotTime = slotStart.getTime();
+        const stillFree = available.some(
+          (s) => new Date(s.start).getTime() === slotTime,
+        );
 
         if (!stillFree) {
           return error(
@@ -140,8 +154,12 @@ const server = Bun.serve({
     }
 
     // Static file serving
-    let filePath = url.pathname === "/" ? "/index.html" : url.pathname;
-    const file = Bun.file(join(PUBLIC_DIR, filePath));
+    const filePath = url.pathname === "/" ? "/index.html" : url.pathname;
+    const resolved = resolve(PUBLIC_DIR, "." + filePath);
+    if (!resolved.startsWith(PUBLIC_DIR)) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    const file = Bun.file(resolved);
     if (await file.exists()) {
       return new Response(file);
     }
