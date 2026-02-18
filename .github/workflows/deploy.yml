@@ -1,0 +1,16 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    uses: theoryzhenkov/.github/.github/workflows/deploy-docker.yml@main
+    with:
+      app_name: schedule-theor-net
+    permissions:
+      contents: read
+      packages: write
