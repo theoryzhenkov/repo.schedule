@@ -19,6 +19,13 @@ function error(message: string, status = 400): Response {
   return json({ error: message }, status);
 }
 
+function parseDuration(raw: string | null): number | null {
+  if (!raw) return null;
+  const n = parseInt(raw, 10);
+  if (isNaN(n) || !config.schedule.slotDurations.includes(n)) return null;
+  return n;
+}
+
 const server = Bun.serve({
   port: config.port,
   async fetch(req) {
@@ -32,7 +39,7 @@ const server = Bun.serve({
         workingDays: config.schedule.workingDays,
         workingHoursStart: config.schedule.workingHoursStart,
         workingHoursEnd: config.schedule.workingHoursEnd,
-        slotDurationMinutes: config.schedule.slotDurationMinutes,
+        slotDurations: config.schedule.slotDurations,
         maxDaysAhead: config.schedule.maxDaysAhead,
       });
     }
@@ -41,6 +48,9 @@ const server = Bun.serve({
       const dateStr = url.searchParams.get("date");
       if (!dateStr) return error("Missing date parameter");
 
+      const duration = parseDuration(url.searchParams.get("duration"));
+      if (!duration) return error("Missing or invalid duration parameter");
+
       const dateError = validateDate(config, dateStr);
       if (dateError) return error(dateError);
 
@@ -48,8 +58,8 @@ const server = Bun.serve({
         const timeMin = `${dateStr}T00:00:00Z`;
         const timeMax = `${dateStr}T23:59:59Z`;
         const busy = await getFreeBusy(config, timeMin, timeMax);
-        const slots = computeSlots(config, dateStr, busy);
-        return json({ date: dateStr, slots });
+        const slots = computeSlots(config, dateStr, busy, duration);
+        return json({ date: dateStr, duration, slots });
       } catch (e) {
         console.error("Slots error:", e);
         return error("Failed to fetch availability", 500);
@@ -59,6 +69,7 @@ const server = Bun.serve({
     if (url.pathname === "/api/book" && req.method === "POST") {
       let body: {
         slot?: string;
+        duration?: number;
         name?: string;
         email?: string;
         notes?: string;
@@ -81,8 +92,13 @@ const server = Bun.serve({
       const name = body.name?.trim().slice(0, 200);
       const email = body.email?.trim().slice(0, 200);
       const notes = body.notes?.trim().slice(0, 2000);
-      if (!slot || !name || !email) {
-        return error("Missing required fields: slot, name, email");
+      const duration = body.duration;
+      if (!slot || !name || !email || !duration) {
+        return error("Missing required fields: slot, duration, name, email");
+      }
+
+      if (!config.schedule.slotDurations.includes(duration)) {
+        return error("Invalid duration");
       }
 
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -97,16 +113,14 @@ const server = Bun.serve({
       const slotStart = new Date(slot);
       if (isNaN(slotStart.getTime())) return error("Invalid slot time");
 
-      const slotEnd = new Date(
-        slotStart.getTime() + config.schedule.slotDurationMinutes * 60_000,
-      );
+      const slotEnd = new Date(slotStart.getTime() + duration * 60_000);
 
       // Re-check availability to prevent double-booking
       try {
         const timeMin = `${slotDate}T00:00:00Z`;
         const timeMax = `${slotDate}T23:59:59Z`;
         const busy = await getFreeBusy(config, timeMin, timeMax);
-        const available = computeSlots(config, slotDate, busy);
+        const available = computeSlots(config, slotDate, busy, duration);
         const slotTime = slotStart.getTime();
         const stillFree = available.some(
           (s) => new Date(s.start).getTime() === slotTime,
@@ -123,6 +137,7 @@ const server = Bun.serve({
           summary: `Meeting: ${name} & ${config.schedule.ownerName}`,
           description: [
             `Booked by ${name} (${email})`,
+            `Duration: ${duration} min`,
             notes ? `Notes: ${notes}` : "",
           ]
             .filter(Boolean)

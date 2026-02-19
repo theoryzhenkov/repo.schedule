@@ -36,13 +36,11 @@
         font-weight: 700;
         margin-bottom: 0.25rem;
       }
-
       .subtitle {
         color: #666;
         font-size: 0.875rem;
         margin-bottom: 2rem;
       }
-
       a {
         color: #005;
       }
@@ -50,7 +48,6 @@
         color: #00a;
       }
 
-      /* Steps */
       .step {
         display: none;
       }
@@ -67,7 +64,6 @@
         margin-bottom: 0.75rem;
       }
 
-      /* Back link */
       .back {
         display: inline-block;
         font-size: 0.8125rem;
@@ -80,7 +76,7 @@
         color: #111;
       }
 
-      /* Calendar grid */
+      /* Calendar */
       .cal-nav {
         display: flex;
         align-items: center;
@@ -140,12 +136,32 @@
       .cal-day.today {
         font-weight: 700;
       }
-      .cal-day.selected {
-        background: #005;
-        color: #fff;
-      }
       .cal-day.empty {
         pointer-events: none;
+      }
+
+      /* Duration picker */
+      .duration-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        border: 1px solid #ccc;
+        background: #ccc;
+      }
+      .duration-btn {
+        display: block;
+        width: 100%;
+        background: #fff;
+        border: none;
+        padding: 0.625rem 0.75rem;
+        text-align: left;
+        font-size: 0.875rem;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background 50ms ease-out;
+      }
+      .duration-btn:hover {
+        background: #f0f0f0;
       }
 
       /* Slots */
@@ -171,13 +187,11 @@
       .slot-btn:hover {
         background: #f0f0f0;
       }
-
       .slots-empty {
         color: #666;
         font-size: 0.875rem;
         padding: 1rem 0;
       }
-
       .loading {
         color: #666;
         font-size: 0.875rem;
@@ -239,7 +253,6 @@
         cursor: not-allowed;
       }
 
-      /* Error & success */
       .error {
         color: #900;
         font-size: 0.8125rem;
@@ -261,7 +274,7 @@
         Pick a date and time that works for you. All times are in UTC.
       </p>
 
-      <!-- Step 1: Date picker -->
+      <!-- Step 1: Date -->
       <div id="step-date" class="step active">
         <p class="step-label">Select a date</p>
         <div class="cal-nav">
@@ -272,16 +285,23 @@
         <div id="cal-grid" class="cal-grid"></div>
       </div>
 
-      <!-- Step 2: Slot picker -->
-      <div id="step-slots" class="step">
+      <!-- Step 2: Duration -->
+      <div id="step-duration" class="step">
         <a class="back" id="back-to-date">&larr; Back to calendar</a>
+        <p class="step-label">How long do you need?</p>
+        <div id="duration-container"></div>
+      </div>
+
+      <!-- Step 3: Slots -->
+      <div id="step-slots" class="step">
+        <a class="back" id="back-to-duration">&larr; Back to duration</a>
         <p class="step-label">
           Available times for <span id="slots-date"></span>
         </p>
         <div id="slots-container"></div>
       </div>
 
-      <!-- Step 3: Booking form -->
+      <!-- Step 4: Form -->
       <div id="step-form" class="step">
         <a class="back" id="back-to-slots">&larr; Back to times</a>
         <p class="step-label">Confirm your booking</p>
@@ -316,7 +336,7 @@
         </form>
       </div>
 
-      <!-- Step 4: Success -->
+      <!-- Step 5: Success -->
       <div id="step-success" class="step">
         <div class="success" id="success-message"></div>
       </div>
@@ -328,9 +348,9 @@
         viewYear: 0,
         viewMonth: 0,
         selectedDate: null,
+        selectedDuration: null,
         selectedSlot: null,
       };
-
       const MONTHS = [
         "January",
         "February",
@@ -363,6 +383,13 @@
         return e;
       }
 
+      function showStep(id) {
+        document
+          .querySelectorAll(".step")
+          .forEach((s) => s.classList.remove("active"));
+        document.getElementById(id).classList.add("active");
+      }
+
       async function init() {
         const res = await fetch("/api/config");
         state.config = await res.json();
@@ -374,25 +401,15 @@
         renderCalendar();
       }
 
-      function showStep(id) {
-        document
-          .querySelectorAll(".step")
-          .forEach((s) => s.classList.remove("active"));
-        document.getElementById(id).classList.add("active");
-      }
-
-      // Calendar rendering
+      // Calendar
       function renderCalendar() {
         const grid = document.getElementById("cal-grid");
         document.getElementById("cal-title").textContent =
           MONTHS[state.viewMonth] + " " + state.viewYear;
-
         grid.replaceChildren();
 
-        // Day headers
-        for (const d of DAYS) {
+        for (const d of DAYS)
           grid.appendChild(el("div", { className: "cal-header" }, d));
-        }
 
         const firstDay = new Date(Date.UTC(state.viewYear, state.viewMonth, 1));
         const lastDay = new Date(
@@ -400,40 +417,28 @@
         );
         const today = new Date();
         today.setUTCHours(0, 0, 0, 0);
-
         const maxDate = new Date(today);
         maxDate.setUTCDate(
           maxDate.getUTCDate() + (state.config?.maxDaysAhead || 30),
         );
 
-        // Empty cells before first day
-        for (let i = 0; i < firstDay.getUTCDay(); i++) {
+        for (let i = 0; i < firstDay.getUTCDay(); i++)
           grid.appendChild(el("div", { className: "cal-day empty" }));
-        }
 
         for (let d = 1; d <= lastDay.getUTCDate(); d++) {
           const date = new Date(Date.UTC(state.viewYear, state.viewMonth, d));
           const dateStr = date.toISOString().slice(0, 10);
-          const isWorkingDay = state.config?.workingDays.includes(
-            date.getUTCDay(),
-          );
-          const isPast = date < today;
-          const isFuture = date > maxDate;
-          const isToday = date.getTime() === today.getTime();
-          const disabled = !isWorkingDay || isPast || isFuture;
-
+          const disabled =
+            !state.config?.workingDays.includes(date.getUTCDay()) ||
+            date < today ||
+            date > maxDate;
           const classes = ["cal-day"];
           if (disabled) classes.push("disabled");
-          if (isToday) classes.push("today");
+          if (date.getTime() === today.getTime()) classes.push("today");
 
-          const cell = el(
-            "div",
-            { className: classes.join(" "), "data-date": dateStr },
-            String(d),
-          );
-          if (!disabled) {
+          const cell = el("div", { className: classes.join(" ") }, String(d));
+          if (!disabled)
             cell.addEventListener("click", () => selectDate(dateStr));
-          }
           grid.appendChild(cell);
         }
       }
@@ -446,7 +451,6 @@
         }
         renderCalendar();
       });
-
       document.getElementById("cal-next").addEventListener("click", () => {
         state.viewMonth++;
         if (state.viewMonth > 11) {
@@ -456,10 +460,32 @@
         renderCalendar();
       });
 
-      // Slot selection
-      async function selectDate(dateStr) {
+      // Date -> Duration
+      function selectDate(dateStr) {
         state.selectedDate = dateStr;
-        document.getElementById("slots-date").textContent = dateStr;
+        showStep("step-duration");
+
+        const container = document.getElementById("duration-container");
+        const list = el("div", { className: "duration-list" });
+        for (const d of state.config.slotDurations) {
+          const label =
+            d < 60 ? d + " minutes" : d / 60 + " hour" + (d > 60 ? "s" : "");
+          list.appendChild(
+            el(
+              "button",
+              { className: "duration-btn", onClick: () => selectDuration(d) },
+              label,
+            ),
+          );
+        }
+        container.replaceChildren(list);
+      }
+
+      // Duration -> Slots
+      async function selectDuration(duration) {
+        state.selectedDuration = duration;
+        document.getElementById("slots-date").textContent =
+          state.selectedDate + " \u00b7 " + duration + " min";
         showStep("step-slots");
 
         const container = document.getElementById("slots-container");
@@ -469,7 +495,10 @@
 
         try {
           const res = await fetch(
-            "/api/slots?date=" + encodeURIComponent(dateStr),
+            "/api/slots?date=" +
+              encodeURIComponent(state.selectedDate) +
+              "&duration=" +
+              duration,
           );
           const data = await res.json();
 
@@ -479,13 +508,12 @@
             );
             return;
           }
-
           if (data.slots.length === 0) {
             container.replaceChildren(
               el(
                 "p",
                 { className: "slots-empty" },
-                "No available times for this date.",
+                "No available times for this date and duration.",
               ),
             );
             return;
@@ -519,7 +547,12 @@
       function selectSlot(start, display) {
         state.selectedSlot = { start, display };
         document.getElementById("selected-time").textContent =
-          state.selectedDate + " \u00b7 " + display + " UTC";
+          state.selectedDate +
+          " \u00b7 " +
+          display +
+          " UTC \u00b7 " +
+          state.selectedDuration +
+          " min";
         document.getElementById("form-error").textContent = "";
         showStep("step-form");
       }
@@ -529,10 +562,13 @@
         .getElementById("back-to-date")
         .addEventListener("click", () => showStep("step-date"));
       document
+        .getElementById("back-to-duration")
+        .addEventListener("click", () => showStep("step-duration"));
+      document
         .getElementById("back-to-slots")
         .addEventListener("click", () => showStep("step-slots"));
 
-      // Booking form
+      // Booking
       document
         .getElementById("booking-form")
         .addEventListener("submit", async (e) => {
@@ -549,6 +585,7 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 slot: state.selectedSlot.start,
+                duration: state.selectedDuration,
                 name: document.getElementById("guest-name").value.trim(),
                 email: document.getElementById("guest-email").value.trim(),
                 notes:
@@ -558,7 +595,6 @@
             });
 
             const data = await res.json();
-
             if (!res.ok) {
               errorEl.textContent = data.error;
               btn.disabled = false;

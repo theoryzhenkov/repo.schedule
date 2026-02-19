@@ -8,8 +8,8 @@ export interface Slot {
 }
 
 /**
- * Generate available slots for a given date by:
- * 1. Creating candidate slots from working hours
+ * Generate available slots for a given date and duration by:
+ * 1. Creating candidate slots at every step interval within working hours
  * 2. Removing slots that overlap with busy periods (including buffer)
  * 3. Removing slots in the past
  */
@@ -17,11 +17,12 @@ export function computeSlots(
   config: Config,
   dateStr: string,
   busyPeriods: BusyPeriod[],
+  durationMinutes: number,
 ): Slot[] {
   const {
     workingHoursStart,
     workingHoursEnd,
-    slotDurationMinutes,
+    slotStepMinutes,
     bufferMinutes,
     workingDays,
   } = config.schedule;
@@ -30,25 +31,25 @@ export function computeSlots(
   const dayEnd = new Date(`${dateStr}T${workingHoursEnd}:00Z`);
   const now = new Date();
 
-  // Check if this day is a working day (0=Sun, 1=Mon, ...)
   if (!workingDays.includes(dayStart.getUTCDay())) {
     return [];
   }
 
-  // Generate candidate slots
+  // Generate candidate slots at every step interval
   const candidates: Slot[] = [];
   let cursor = dayStart.getTime();
-  const slotMs = slotDurationMinutes * 60_000;
+  const stepMs = slotStepMinutes * 60_000;
+  const durationMs = durationMinutes * 60_000;
 
-  while (cursor + slotMs <= dayEnd.getTime()) {
+  while (cursor + durationMs <= dayEnd.getTime()) {
     const start = new Date(cursor);
-    const end = new Date(cursor + slotMs);
+    const end = new Date(cursor + durationMs);
     candidates.push({
       start: start.toISOString(),
       end: end.toISOString(),
       display: `${fmt(start)} – ${fmt(end)}`,
     });
-    cursor += slotMs;
+    cursor += stepMs;
   }
 
   // Expand busy periods by buffer
@@ -58,7 +59,6 @@ export function computeSlots(
     end: new Date(b.end).getTime() + bufferMs,
   }));
 
-  // Filter out overlapping and past slots
   return candidates.filter((slot) => {
     const slotStart = new Date(slot.start).getTime();
     const slotEnd = new Date(slot.end).getTime();
@@ -75,10 +75,6 @@ function fmt(d: Date): string {
   return d.toISOString().slice(11, 16);
 }
 
-/**
- * Validate that a requested date string is a valid future working day
- * within the allowed booking window.
- */
 export function validateDate(config: Config, dateStr: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     return "Invalid date format. Use YYYY-MM-DD.";

@@ -25,7 +25,8 @@ export interface Config {
     workingDays: number[];
     workingHoursStart: string;
     workingHoursEnd: string;
-    slotDurationMinutes: number;
+    slotDurations: number[];
+    slotStepMinutes: number;
     bufferMinutes: number;
     maxDaysAhead: number;
   };
@@ -50,9 +51,16 @@ export function loadConfig(): Config {
   if (!timeRegex.test(workingHoursEnd))
     throw new Error(`Invalid WORKING_HOURS_END: ${workingHoursEnd}`);
 
-  const slotDuration = parseInt(optional("SLOT_DURATION_MINUTES", "30"), 10);
-  if (isNaN(slotDuration) || slotDuration < 5)
-    throw new Error("SLOT_DURATION_MINUTES must be >= 5");
+  const slotDurations = optional("SLOT_DURATIONS", "15,30,45,60")
+    .split(",")
+    .map((d) => {
+      const n = parseInt(d.trim(), 10);
+      if (isNaN(n) || n < 5) throw new Error(`Invalid slot duration: ${d}`);
+      return n;
+    });
+  const slotStep = parseInt(optional("SLOT_STEP_MINUTES", "15"), 10);
+  if (isNaN(slotStep) || slotStep < 5)
+    throw new Error("SLOT_STEP_MINUTES must be >= 5");
   const buffer = parseInt(optional("BUFFER_MINUTES", "15"), 10);
   if (isNaN(buffer) || buffer < 0)
     throw new Error("BUFFER_MINUTES must be >= 0");
@@ -78,7 +86,8 @@ export function loadConfig(): Config {
       workingDays,
       workingHoursStart,
       workingHoursEnd,
-      slotDurationMinutes: slotDuration,
+      slotDurations,
+      slotStepMinutes: slotStep,
       bufferMinutes: buffer,
       maxDaysAhead: maxDays,
     },
