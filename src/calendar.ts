@@ -57,7 +57,7 @@ export async function getFreeBusy(
       timeMin,
       timeMax,
       timeZone: config.schedule.timezone,
-      items: [{ id: config.google.calendarId }],
+      items: config.google.calendarIds.map((id) => ({ id })),
     }),
   });
 
@@ -68,7 +68,12 @@ export async function getFreeBusy(
   const data = (await res.json()) as {
     calendars: Record<string, { busy: BusyPeriod[] }>;
   };
-  return data.calendars[config.google.calendarId]?.busy ?? [];
+  // Merge busy periods from all calendars
+  const allBusy: BusyPeriod[] = [];
+  for (const cal of Object.values(data.calendars)) {
+    allBusy.push(...(cal.busy ?? []));
+  }
+  return allBusy;
 }
 
 export interface CreateEventParams {
@@ -85,7 +90,7 @@ export async function createEvent(
 ): Promise<{ htmlLink: string }> {
   const token = await getAccessToken(config);
   const res = await fetch(
-    `${CALENDAR_API}/calendars/${encodeURIComponent(config.google.calendarId)}/events?sendUpdates=all`,
+    `${CALENDAR_API}/calendars/${encodeURIComponent(config.google.primaryCalendarId)}/events?sendUpdates=all`,
     {
       method: "POST",
       headers: {

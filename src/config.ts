@@ -13,15 +13,11 @@ export interface Config {
     clientId: string;
     clientSecret: string;
     refreshToken: string;
-    calendarId: string;
+    calendarIds: string[];
+    primaryCalendarId: string;
   };
-  smtp: {
-    host: string;
-    port: number;
-    user: string;
-    pass: string;
-    from: string;
-  };
+  resendApiKey: string;
+  emailFrom: string;
   schedule: {
     ownerName: string;
     ownerEmail: string;
@@ -68,15 +64,13 @@ export function loadConfig(): Config {
       clientId: required("GOOGLE_CLIENT_ID"),
       clientSecret: required("GOOGLE_CLIENT_SECRET"),
       refreshToken: required("GOOGLE_REFRESH_TOKEN"),
-      calendarId: optional("GOOGLE_CALENDAR_ID", "primary"),
+      calendarIds: required("GOOGLE_CALENDAR_IDS")
+        .split(",")
+        .map((id) => id.trim()),
+      primaryCalendarId: optional("GOOGLE_PRIMARY_CALENDAR_ID", "primary"),
     },
-    smtp: {
-      host: required("SMTP_HOST"),
-      port: parseInt(optional("SMTP_PORT", "587"), 10),
-      user: required("SMTP_USER"),
-      pass: required("SMTP_PASS"),
-      from: required("EMAIL_FROM"),
-    },
+    resendApiKey: required("RESEND_API_KEY"),
+    emailFrom: required("EMAIL_FROM"),
     schedule: {
       ownerName: required("OWNER_NAME"),
       ownerEmail: required("OWNER_EMAIL"),

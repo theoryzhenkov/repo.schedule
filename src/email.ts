@@ -1,18 +1,26 @@
-import nodemailer from "nodemailer";
 import type { Config } from "./config";
 
-let transporter: nodemailer.Transporter | null = null;
+const RESEND_API = "https://api.resend.com/emails";
 
-function getTransporter(config: Config): nodemailer.Transporter {
-  if (!transporter) {
-    transporter = nodemailer.createTransport({
-      host: config.smtp.host,
-      port: config.smtp.port,
-      secure: config.smtp.port === 465,
-      auth: { user: config.smtp.user, pass: config.smtp.pass },
-    });
+async function send(
+  apiKey: string,
+  from: string,
+  to: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  const res = await fetch(RESEND_API, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ from, to, subject, text }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Resend API error: ${res.status} ${await res.text()}`);
   }
-  return transporter;
 }
 
 interface BookingDetails {
@@ -27,8 +35,6 @@ export async function sendConfirmations(
   config: Config,
   booking: BookingDetails,
 ): Promise<void> {
-  const t = getTransporter(config);
-
   const guestSubject = `Booking confirmed with ${config.schedule.ownerName}`;
   const guestBody = [
     `Hi ${booking.guestName},`,
@@ -56,17 +62,19 @@ export async function sendConfirmations(
     .join("\n");
 
   await Promise.all([
-    t.sendMail({
-      from: config.smtp.from,
-      to: booking.guestEmail,
-      subject: guestSubject,
-      text: guestBody,
-    }),
-    t.sendMail({
-      from: config.smtp.from,
-      to: config.schedule.ownerEmail,
-      subject: ownerSubject,
-      text: ownerBody,
-    }),
+    send(
+      config.resendApiKey,
+      config.emailFrom,
+      booking.guestEmail,
+      guestSubject,
+      guestBody,
+    ),
+    send(
+      config.resendApiKey,
+      config.emailFrom,
+      config.schedule.ownerEmail,
+      ownerSubject,
+      ownerBody,
+    ),
   ]);
 }
