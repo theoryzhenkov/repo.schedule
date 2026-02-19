@@ -1,6 +1,6 @@
 import { loadConfig } from "./config";
 import { getFreeBusy, createEvent } from "./calendar";
-import { computeSlots, validateDate } from "./availability";
+import { validateDate, expandAndMergeBusy } from "./availability";
 import { sendConfirmations } from "./email";
 import { resolve } from "path";
 
@@ -19,13 +19,6 @@ function error(message: string, status = 400): Response {
   return json({ error: message }, status);
 }
 
-function parseDuration(raw: string | null): number | null {
-  if (!raw) return null;
-  const n = parseInt(raw, 10);
-  if (isNaN(n) || !config.schedule.slotDurations.includes(n)) return null;
-  return n;
-}
-
 const server = Bun.serve({
   port: config.port,
   async fetch(req) {
@@ -33,36 +26,52 @@ const server = Bun.serve({
 
     // API routes
     if (url.pathname === "/api/config" && req.method === "GET") {
+      const durations = config.schedule.slotDurations;
       return json({
         ownerName: config.schedule.ownerName,
         timezone: config.schedule.timezone,
         workingDays: config.schedule.workingDays,
         workingHoursStart: config.schedule.workingHoursStart,
         workingHoursEnd: config.schedule.workingHoursEnd,
-        slotDurations: config.schedule.slotDurations,
+        slotDurations: durations,
+        slotStepMinutes: config.schedule.slotStepMinutes,
+        bufferMinutes: config.schedule.bufferMinutes,
+        minDuration: Math.min(...durations),
+        maxDuration: Math.max(...durations),
         maxDaysAhead: config.schedule.maxDaysAhead,
       });
     }
 
-    if (url.pathname === "/api/slots" && req.method === "GET") {
-      const dateStr = url.searchParams.get("date");
-      if (!dateStr) return error("Missing date parameter");
+    if (url.pathname === "/api/busy" && req.method === "GET") {
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
+      if (!from || !to) return error("Missing from/to parameters");
 
-      const duration = parseDuration(url.searchParams.get("duration"));
-      if (!duration) return error("Missing or invalid duration parameter");
+      const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+      if (!dateRe.test(from) || !dateRe.test(to))
+        return error("Invalid date format. Use YYYY-MM-DD.");
 
-      const dateError = validateDate(config, dateStr);
-      if (dateError) return error(dateError);
+      const fromDate = new Date(`${from}T00:00:00Z`);
+      const toDateExcl = new Date(`${to}T00:00:00Z`);
+      toDateExcl.setUTCDate(toDateExcl.getUTCDate() + 1); // exclusive upper bound
+      if (isNaN(fromDate.getTime()) || isNaN(toDateExcl.getTime()))
+        return error("Invalid dates");
+
+      const daySpan =
+        (toDateExcl.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24);
+      if (daySpan < 0 || daySpan > 8) return error("Max 7-day range allowed");
 
       try {
-        const timeMin = `${dateStr}T00:00:00Z`;
-        const timeMax = `${dateStr}T23:59:59Z`;
-        const busy = await getFreeBusy(config, timeMin, timeMax);
-        const slots = computeSlots(config, dateStr, busy, duration);
-        return json({ date: dateStr, duration, slots });
+        const busy = await getFreeBusy(
+          config,
+          fromDate.toISOString(),
+          toDateExcl.toISOString(),
+        );
+        const merged = expandAndMergeBusy(busy, config.schedule.bufferMinutes);
+        return json({ from, to, busyPeriods: merged });
       } catch (e) {
-        console.error("Slots error:", e);
-        return error("Failed to fetch availability", 500);
+        console.error("Busy error:", e);
+        return error("Failed to fetch busy periods", 500);
       }
     }
 
@@ -97,7 +106,13 @@ const server = Bun.serve({
         return error("Missing required fields: slot, duration, name, email");
       }
 
-      if (!config.schedule.slotDurations.includes(duration)) {
+      const minDuration = Math.min(...config.schedule.slotDurations);
+      const maxDuration = Math.max(...config.schedule.slotDurations);
+      if (
+        duration < minDuration ||
+        duration > maxDuration ||
+        duration % config.schedule.slotStepMinutes !== 0
+      ) {
         return error("Invalid duration");
       }
 
@@ -120,13 +135,16 @@ const server = Bun.serve({
         const timeMin = `${slotDate}T00:00:00Z`;
         const timeMax = `${slotDate}T23:59:59Z`;
         const busy = await getFreeBusy(config, timeMin, timeMax);
-        const available = computeSlots(config, slotDate, busy, duration);
-        const slotTime = slotStart.getTime();
-        const stillFree = available.some(
-          (s) => new Date(s.start).getTime() === slotTime,
+        const merged = expandAndMergeBusy(busy, config.schedule.bufferMinutes);
+        const reqStart = slotStart.getTime();
+        const reqEnd = slotEnd.getTime();
+        const overlaps = merged.some(
+          (b) =>
+            reqStart < new Date(b.end).getTime() &&
+            reqEnd > new Date(b.start).getTime(),
         );
 
-        if (!stillFree) {
+        if (overlaps) {
           return error(
             "This slot is no longer available. Please choose another time.",
             409,

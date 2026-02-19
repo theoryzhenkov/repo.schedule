@@ -140,58 +140,172 @@
         pointer-events: none;
       }
 
-      /* Duration picker */
-      .duration-list {
+      /* Timeline */
+      .timeline-nav {
         display: flex;
-        flex-direction: column;
-        gap: 1px;
-        border: 1px solid #ccc;
-        background: #ccc;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.75rem;
       }
-      .duration-btn {
-        display: block;
-        width: 100%;
-        background: #fff;
-        border: none;
-        padding: 0.625rem 0.75rem;
-        text-align: left;
+      .timeline-nav span {
         font-size: 0.875rem;
-        font-family: inherit;
-        cursor: pointer;
-        transition: background 50ms ease-out;
+        font-weight: 600;
       }
-      .duration-btn:hover {
-        background: #f0f0f0;
+      .timeline-nav button {
+        background: none;
+        border: 1px solid #ccc;
+        padding: 0.25rem 0.5rem;
+        font-size: 0.8125rem;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      .timeline-nav button:hover {
+        border-color: #111;
+      }
+      .timeline-nav button:disabled {
+        opacity: 0.3;
+        cursor: not-allowed;
       }
 
-      /* Slots */
-      .slots-list {
-        display: flex;
-        flex-direction: column;
-        gap: 1px;
+      .timeline-wrap {
         border: 1px solid #ccc;
-        background: #ccc;
+        max-height: 480px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        position: relative;
       }
-      .slot-btn {
-        display: block;
-        width: 100%;
-        background: #fff;
-        border: none;
-        padding: 0.625rem 0.75rem;
-        text-align: left;
-        font-size: 0.875rem;
-        font-family: inherit;
-        cursor: pointer;
-        transition: background 50ms ease-out;
+
+      .timeline-grid {
+        display: grid;
+        grid-template-columns: 48px repeat(3, 1fr);
+        position: relative;
+        user-select: none;
+        -webkit-user-select: none;
       }
-      .slot-btn:hover {
-        background: #f0f0f0;
+
+      .tl-gutter {
+        position: sticky;
+        left: 0;
+        background: #f8f8f8;
+        z-index: 2;
+        border-right: 1px solid #ccc;
       }
-      .slots-empty {
+      .tl-gutter-cell {
+        height: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding-right: 6px;
+        font-size: 0.625rem;
+        color: #999;
+      }
+      .tl-gutter-cell.hour-mark {
         color: #666;
-        font-size: 0.875rem;
-        padding: 1rem 0;
+        font-weight: 600;
       }
+
+      .tl-col {
+        position: relative;
+        border-right: 1px solid #eee;
+      }
+      .tl-col:last-child {
+        border-right: none;
+      }
+
+      .tl-col-header {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: #f8f8f8;
+        border-bottom: 1px solid #ccc;
+        text-align: center;
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 4px 0;
+        height: 28px;
+      }
+      .tl-gutter .tl-col-header {
+        z-index: 4;
+      }
+
+      .tl-block {
+        height: 14px;
+        cursor: pointer;
+        transition: background 50ms;
+      }
+      .tl-block:hover {
+        background: #f5f5f5;
+      }
+      .tl-block.hour-border {
+        border-top: 1px solid #eee;
+      }
+      .tl-block.disabled {
+        cursor: default;
+        pointer-events: none;
+      }
+      .tl-block.past {
+        background: #fafafa;
+        cursor: default;
+        pointer-events: none;
+      }
+
+      .tl-col.non-working {
+        background: repeating-linear-gradient(
+          -45deg,
+          transparent,
+          transparent 4px,
+          #f5f5f5 4px,
+          #f5f5f5 8px
+        );
+        pointer-events: none;
+      }
+      .tl-col.non-working .tl-block {
+        pointer-events: none;
+        cursor: default;
+      }
+
+      .tl-busy {
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        background: #e8e8e8;
+        border: 1px solid #ccc;
+        border-radius: 2px;
+        z-index: 1;
+        pointer-events: none;
+      }
+
+      .tl-selection {
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        background: rgba(0, 0, 85, 0.12);
+        border: 2px solid #005;
+        border-radius: 2px;
+        z-index: 2;
+        pointer-events: none;
+      }
+
+      .tl-drag-tooltip {
+        position: fixed;
+        background: #005;
+        color: #fff;
+        font-size: 0.75rem;
+        padding: 2px 8px;
+        border-radius: 3px;
+        pointer-events: none;
+        z-index: 100;
+        white-space: nowrap;
+        display: none;
+      }
+
+      .tl-hint {
+        text-align: center;
+        font-size: 0.8125rem;
+        color: #999;
+        margin-top: 0.5rem;
+      }
+
       .loading {
         color: #666;
         font-size: 0.875rem;
@@ -285,25 +399,27 @@
         <div id="cal-grid" class="cal-grid"></div>
       </div>
 
-      <!-- Step 2: Duration -->
-      <div id="step-duration" class="step">
+      <!-- Step 2: Timeline -->
+      <div id="step-timeline" class="step">
         <a class="back" id="back-to-date">&larr; Back to calendar</a>
-        <p class="step-label">How long do you need?</p>
-        <div id="duration-container"></div>
+        <p class="step-label">Drag to select a time</p>
+        <div class="timeline-nav">
+          <button id="tl-prev">&larr;</button>
+          <span id="tl-title"></span>
+          <button id="tl-next">&rarr;</button>
+        </div>
+        <div id="tl-loading" class="loading" style="display: none">
+          Loading availability...
+        </div>
+        <div class="timeline-wrap" id="tl-wrap" style="display: none">
+          <div class="timeline-grid" id="tl-grid"></div>
+        </div>
+        <div class="tl-hint" id="tl-hint"></div>
       </div>
 
-      <!-- Step 3: Slots -->
-      <div id="step-slots" class="step">
-        <a class="back" id="back-to-duration">&larr; Back to duration</a>
-        <p class="step-label">
-          Available times for <span id="slots-date"></span>
-        </p>
-        <div id="slots-container"></div>
-      </div>
-
-      <!-- Step 4: Form -->
+      <!-- Step 3: Form -->
       <div id="step-form" class="step">
-        <a class="back" id="back-to-slots">&larr; Back to times</a>
+        <a class="back" id="back-to-timeline">&larr; Back to timeline</a>
         <p class="step-label">Confirm your booking</p>
         <div class="selected-time" id="selected-time"></div>
         <form id="booking-form">
@@ -336,11 +452,13 @@
         </form>
       </div>
 
-      <!-- Step 5: Success -->
+      <!-- Step 4: Success -->
       <div id="step-success" class="step">
         <div class="success" id="success-message"></div>
       </div>
     </main>
+
+    <div class="tl-drag-tooltip" id="drag-tooltip"></div>
 
     <script>
       const state = {
@@ -348,9 +466,20 @@
         viewYear: 0,
         viewMonth: 0,
         selectedDate: null,
-        selectedDuration: null,
-        selectedSlot: null,
+        // Timeline state
+        tlStartDate: null, // Date object for leftmost day
+        busyPeriods: [], // merged busy [{start, end}] as epoch ms
+        fetchSeq: 0,
+        // Drag state
+        dragging: false,
+        dragCol: -1, // which day column (0,1,2)
+        dragAnchor: -1, // original mousedown block (never modified by clamp)
+        dragEndBlock: -1,
+        // Selection result
+        selectedSlotStart: null, // ISO string
+        selectedDuration: null, // minutes
       };
+
       const MONTHS = [
         "January",
         "February",
@@ -365,7 +494,24 @@
         "November",
         "December",
       ];
+      const SHORT_MONTHS = [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec",
+      ];
       const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+      const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+      const BLOCK_HEIGHT = 14;
 
       function el(tag, attrs, ...children) {
         const e = document.createElement(tag);
@@ -390,6 +536,29 @@
         document.getElementById(id).classList.add("active");
       }
 
+      function dateStr(d) {
+        return d.toISOString().slice(0, 10);
+      }
+
+      function addDays(d, n) {
+        const r = new Date(d);
+        r.setUTCDate(r.getUTCDate() + n);
+        return r;
+      }
+
+      function todayUTC() {
+        const d = new Date();
+        d.setUTCHours(0, 0, 0, 0);
+        return d;
+      }
+
+      function parseHHMM(s) {
+        const [h, m] = s.split(":").map(Number);
+        return h * 60 + m;
+      }
+
+      // ---- Init ----
+
       async function init() {
         const res = await fetch("/api/config");
         state.config = await res.json();
@@ -401,7 +570,8 @@
         renderCalendar();
       }
 
-      // Calendar
+      // ---- Calendar (Step 1, unchanged) ----
+
       function renderCalendar() {
         const grid = document.getElementById("cal-grid");
         document.getElementById("cal-title").textContent =
@@ -415,19 +585,15 @@
         const lastDay = new Date(
           Date.UTC(state.viewYear, state.viewMonth + 1, 0),
         );
-        const today = new Date();
-        today.setUTCHours(0, 0, 0, 0);
-        const maxDate = new Date(today);
-        maxDate.setUTCDate(
-          maxDate.getUTCDate() + (state.config?.maxDaysAhead || 30),
-        );
+        const today = todayUTC();
+        const maxDate = addDays(today, state.config?.maxDaysAhead || 30);
 
         for (let i = 0; i < firstDay.getUTCDay(); i++)
           grid.appendChild(el("div", { className: "cal-day empty" }));
 
         for (let d = 1; d <= lastDay.getUTCDate(); d++) {
           const date = new Date(Date.UTC(state.viewYear, state.viewMonth, d));
-          const dateStr = date.toISOString().slice(0, 10);
+          const ds = dateStr(date);
           const disabled =
             !state.config?.workingDays.includes(date.getUTCDay()) ||
             date < today ||
@@ -437,8 +603,7 @@
           if (date.getTime() === today.getTime()) classes.push("today");
 
           const cell = el("div", { className: classes.join(" ") }, String(d));
-          if (!disabled)
-            cell.addEventListener("click", () => selectDate(dateStr));
+          if (!disabled) cell.addEventListener("click", () => selectDate(ds));
           grid.appendChild(cell);
         }
       }
@@ -460,115 +625,478 @@
         renderCalendar();
       });
 
-      // Date -> Duration
-      function selectDate(dateStr) {
-        state.selectedDate = dateStr;
-        showStep("step-duration");
+      // ---- Date → Timeline (Step 2) ----
 
-        const container = document.getElementById("duration-container");
-        const list = el("div", { className: "duration-list" });
-        for (const d of state.config.slotDurations) {
-          const label =
-            d < 60 ? d + " minutes" : d / 60 + " hour" + (d > 60 ? "s" : "");
-          list.appendChild(
-            el(
-              "button",
-              { className: "duration-btn", onClick: () => selectDuration(d) },
-              label,
-            ),
-          );
-        }
-        container.replaceChildren(list);
+      function selectDate(ds) {
+        state.selectedDate = ds;
+        const d = new Date(ds + "T00:00:00Z");
+        // Center: selected date is the middle day
+        state.tlStartDate = addDays(d, -1);
+        showStep("step-timeline");
+        loadTimeline();
       }
 
-      // Duration -> Slots
-      async function selectDuration(duration) {
-        state.selectedDuration = duration;
-        document.getElementById("slots-date").textContent =
-          state.selectedDate + " \u00b7 " + duration + " min";
-        showStep("step-slots");
+      function clampTlStart() {
+        const today = todayUTC();
+        const maxStart = addDays(today, (state.config?.maxDaysAhead || 30) - 2);
+        if (state.tlStartDate < today) state.tlStartDate = today;
+        if (state.tlStartDate > maxStart) state.tlStartDate = maxStart;
+      }
 
-        const container = document.getElementById("slots-container");
-        container.replaceChildren(
-          el("p", { className: "loading" }, "Loading available times..."),
-        );
+      async function loadTimeline() {
+        clampTlStart();
+        const seq = ++state.fetchSeq;
+        const from = dateStr(state.tlStartDate);
+        const to = dateStr(addDays(state.tlStartDate, 2));
+
+        // Update title
+        updateTimelineTitle();
+
+        // Show loading
+        document.getElementById("tl-loading").style.display = "";
+        document.getElementById("tl-wrap").style.display = "none";
+        document.getElementById("tl-hint").textContent = "";
+
+        // Update nav buttons
+        updateNavButtons();
 
         try {
           const res = await fetch(
-            "/api/slots?date=" +
-              encodeURIComponent(state.selectedDate) +
-              "&duration=" +
-              duration,
+            "/api/busy?from=" +
+              encodeURIComponent(from) +
+              "&to=" +
+              encodeURIComponent(to),
           );
+          if (seq !== state.fetchSeq) return; // stale
           const data = await res.json();
-
           if (!res.ok) {
-            container.replaceChildren(
-              el("p", { className: "error" }, data.error),
-            );
+            document.getElementById("tl-loading").textContent = data.error;
             return;
           }
-          if (data.slots.length === 0) {
-            container.replaceChildren(
-              el(
-                "p",
-                { className: "slots-empty" },
-                "No available times for this date and duration.",
-              ),
-            );
-            return;
-          }
-
-          const list = el("div", { className: "slots-list" });
-          for (const slot of data.slots) {
-            list.appendChild(
-              el(
-                "button",
-                {
-                  className: "slot-btn",
-                  onClick: () => selectSlot(slot.start, slot.display),
-                },
-                slot.display,
-              ),
-            );
-          }
-          container.replaceChildren(list);
+          state.busyPeriods = data.busyPeriods.map((b) => ({
+            start: new Date(b.start).getTime(),
+            end: new Date(b.end).getTime(),
+          }));
+          document.getElementById("tl-loading").style.display = "none";
+          document.getElementById("tl-wrap").style.display = "";
+          renderTimeline();
         } catch {
-          container.replaceChildren(
-            el(
-              "p",
-              { className: "error" },
-              "Failed to load times. Please try again.",
-            ),
-          );
+          if (seq !== state.fetchSeq) return;
+          document.getElementById("tl-loading").textContent =
+            "Failed to load availability.";
         }
       }
 
-      function selectSlot(start, display) {
-        state.selectedSlot = { start, display };
-        document.getElementById("selected-time").textContent =
-          state.selectedDate +
-          " \u00b7 " +
-          display +
-          " UTC \u00b7 " +
-          state.selectedDuration +
+      function updateTimelineTitle() {
+        const d0 = state.tlStartDate;
+        const d2 = addDays(d0, 2);
+        const fmt = (d) =>
+          DAY_NAMES[d.getUTCDay()] +
+          " " +
+          d.getUTCDate() +
+          " " +
+          SHORT_MONTHS[d.getUTCMonth()];
+        document.getElementById("tl-title").textContent =
+          fmt(d0) + " \u2013 " + fmt(d2);
+      }
+
+      function updateNavButtons() {
+        const today = todayUTC();
+        const maxStart = addDays(today, (state.config?.maxDaysAhead || 30) - 2);
+        document.getElementById("tl-prev").disabled =
+          state.tlStartDate <= today;
+        document.getElementById("tl-next").disabled =
+          state.tlStartDate >= maxStart;
+      }
+
+      document.getElementById("tl-prev").addEventListener("click", () => {
+        state.tlStartDate = addDays(state.tlStartDate, -1);
+        clearSelection();
+        loadTimeline();
+      });
+      document.getElementById("tl-next").addEventListener("click", () => {
+        state.tlStartDate = addDays(state.tlStartDate, 1);
+        clearSelection();
+        loadTimeline();
+      });
+
+      // ---- Timeline Rendering ----
+
+      function renderTimeline() {
+        const grid = document.getElementById("tl-grid");
+        grid.replaceChildren();
+
+        const cfg = state.config;
+        const step = stepMin();
+        const startMin = parseHHMM(cfg.workingHoursStart);
+        const endMin = parseHHMM(cfg.workingHoursEnd);
+        const total = totalBlocks();
+        const now = Date.now();
+
+        // Column header row in the gutter
+        const gutter = el("div", { className: "tl-gutter" });
+        gutter.appendChild(el("div", { className: "tl-col-header" }, ""));
+
+        // Gutter time labels
+        for (let b = 0; b < total; b++) {
+          const min = startMin + b * step;
+          const isHour = min % 60 === 0;
+          const label = isHour
+            ? String(Math.floor(min / 60)).padStart(2, "0") + ":00"
+            : "";
+          const cls = "tl-gutter-cell" + (isHour ? " hour-mark" : "");
+          gutter.appendChild(el("div", { className: cls }, label));
+        }
+        grid.appendChild(gutter);
+
+        // 3 day columns
+        for (let col = 0; col < 3; col++) {
+          const dayDate = addDays(state.tlStartDate, col);
+          const ds = dateStr(dayDate);
+          const isWorking = cfg.workingDays.includes(dayDate.getUTCDay());
+
+          const column = el("div", {
+            className: "tl-col" + (isWorking ? "" : " non-working"),
+          });
+          column.dataset.col = String(col);
+          column.dataset.date = ds;
+
+          // Header
+          const headerLabel =
+            DAY_NAMES[dayDate.getUTCDay()] + " " + dayDate.getUTCDate();
+          column.appendChild(
+            el("div", { className: "tl-col-header" }, headerLabel),
+          );
+
+          // Blocks
+          for (let b = 0; b < total; b++) {
+            const min = startMin + b * step;
+            const blockTime =
+              new Date(ds + "T00:00:00Z").getTime() + min * 60_000;
+            const isPast = blockTime < now;
+            const isHourBorder = min % 60 === 0;
+
+            const cls = [
+              "tl-block",
+              isPast ? "past" : "",
+              !isWorking ? "disabled" : "",
+              isHourBorder ? "hour-border" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
+            const block = el("div", { className: cls });
+            block.dataset.col = String(col);
+            block.dataset.block = String(b);
+            column.appendChild(block);
+          }
+
+          // Busy overlays
+          if (isWorking) {
+            const dayStartMs =
+              new Date(ds + "T00:00:00Z").getTime() + startMin * 60_000;
+            const dayEndMs =
+              new Date(ds + "T00:00:00Z").getTime() + endMin * 60_000;
+
+            for (const busy of state.busyPeriods) {
+              const bStart = Math.max(busy.start, dayStartMs);
+              const bEnd = Math.min(busy.end, dayEndMs);
+              if (bStart >= bEnd) continue;
+
+              const topBlocks = (bStart - dayStartMs) / (step * 60_000);
+              const heightBlocks = (bEnd - bStart) / (step * 60_000);
+              const overlay = el("div", { className: "tl-busy" });
+              // +28px for the sticky header
+              overlay.style.top = 28 + topBlocks * BLOCK_HEIGHT + "px";
+              overlay.style.height = heightBlocks * BLOCK_HEIGHT + "px";
+              column.appendChild(overlay);
+            }
+          }
+
+          grid.appendChild(column);
+        }
+
+        // Set grid height
+        grid.style.height = 28 + total * BLOCK_HEIGHT + "px";
+
+        document.getElementById("tl-hint").textContent =
+          "Drag to select \u00b7 " +
+          cfg.minDuration +
+          "\u2013" +
+          cfg.maxDuration +
           " min";
+      }
+
+      // ---- Drag Interaction ----
+
+      let selectionEl = null;
+
+      function clearSelection() {
+        state.dragging = false;
+        state.dragCol = -1;
+        state.dragAnchor = -1;
+        state.dragEndBlock = -1;
+        if (selectionEl) {
+          selectionEl.remove();
+          selectionEl = null;
+        }
+        document.getElementById("drag-tooltip").style.display = "none";
+      }
+
+      function blockFromEvent(e) {
+        const touch = e.touches ? e.touches[0] : e;
+        const target = document.elementFromPoint(touch.clientX, touch.clientY);
+        if (!target) return null;
+        const block = target.closest(".tl-block");
+        if (!block) return null;
+        return {
+          col: parseInt(block.dataset.col, 10),
+          block: parseInt(block.dataset.block, 10),
+        };
+      }
+
+      function stepMin() {
+        return state.config.slotStepMinutes;
+      }
+
+      function totalBlocks() {
+        const cfg = state.config;
+        const startM = parseHHMM(cfg.workingHoursStart);
+        const endM = parseHHMM(cfg.workingHoursEnd);
+        return (endM - startM) / stepMin();
+      }
+
+      function getSelectionRange() {
+        const lo = Math.min(state.dragAnchor, state.dragEndBlock);
+        const hi = Math.max(state.dragAnchor, state.dragEndBlock);
+        return { lo, hi };
+      }
+
+      function selectionMinutes() {
+        const { lo, hi } = getSelectionRange();
+        return (hi - lo + 1) * stepMin();
+      }
+
+      function clampSelection() {
+        const cfg = state.config;
+        const step = stepMin();
+        const maxBlocks = cfg.maxDuration / step;
+        const total = totalBlocks();
+
+        // Clamp dragEndBlock to grid bounds
+        if (state.dragEndBlock < 0) state.dragEndBlock = 0;
+        if (state.dragEndBlock >= total) state.dragEndBlock = total - 1;
+
+        // Clamp to max duration — keep anchor fixed, limit end
+        const lo = Math.min(state.dragAnchor, state.dragEndBlock);
+        const hi = Math.max(state.dragAnchor, state.dragEndBlock);
+        const blocks = hi - lo + 1;
+
+        if (blocks > maxBlocks) {
+          if (state.dragEndBlock >= state.dragAnchor) {
+            state.dragEndBlock = state.dragAnchor + maxBlocks - 1;
+          } else {
+            state.dragEndBlock = state.dragAnchor - maxBlocks + 1;
+          }
+        }
+      }
+
+      function isSelectionValid() {
+        const { lo, hi } = getSelectionRange();
+        const cfg = state.config;
+        const step = stepMin();
+        const startM = parseHHMM(cfg.workingHoursStart);
+        const total = totalBlocks();
+        const dur = selectionMinutes();
+
+        if (dur < cfg.minDuration || dur > cfg.maxDuration) return false;
+        if (lo < 0 || hi >= total) return false;
+
+        // Check busy overlap
+        const col = state.dragCol;
+        const dayDate = addDays(state.tlStartDate, col);
+        const ds = dateStr(dayDate);
+        const dayStartMs =
+          new Date(ds + "T00:00:00Z").getTime() + startM * 60_000;
+        const selStart = dayStartMs + lo * step * 60_000;
+        const selEnd = dayStartMs + (hi + 1) * step * 60_000;
+
+        for (const busy of state.busyPeriods) {
+          if (selStart < busy.end && selEnd > busy.start) return false;
+        }
+
+        // Check not in the past
+        if (selStart < Date.now()) return false;
+
+        return true;
+      }
+
+      function updateSelectionOverlay() {
+        const { lo, hi } = getSelectionRange();
+        const col = state.dragCol;
+        const columns = document.querySelectorAll(".tl-col");
+        let targetCol = null;
+        for (const c of columns) {
+          if (parseInt(c.dataset.col, 10) === col) {
+            targetCol = c;
+            break;
+          }
+        }
+        if (!targetCol) return;
+
+        if (!selectionEl) {
+          selectionEl = el("div", { className: "tl-selection" });
+          targetCol.appendChild(selectionEl);
+        } else if (selectionEl.parentElement !== targetCol) {
+          selectionEl.remove();
+          targetCol.appendChild(selectionEl);
+        }
+
+        selectionEl.style.top = 28 + lo * BLOCK_HEIGHT + "px";
+        selectionEl.style.height = (hi - lo + 1) * BLOCK_HEIGHT + "px";
+      }
+
+      function updateTooltip(e) {
+        const tooltip = document.getElementById("drag-tooltip");
+        const touch = e.touches ? e.touches[0] : e;
+        tooltip.style.display = "block";
+        tooltip.style.left = touch.clientX + 12 + "px";
+        tooltip.style.top = touch.clientY - 20 + "px";
+        tooltip.textContent = selectionMinutes() + " min";
+      }
+
+      function onDragStart(e) {
+        const info = blockFromEvent(e);
+        if (!info) return;
+
+        // Check the column is working
+        const columns = document.querySelectorAll(".tl-col");
+        const colEl = columns[info.col];
+        if (!colEl || colEl.classList.contains("non-working")) return;
+
+        // Check block is not past
+        const block = colEl.querySelectorAll(".tl-block")[info.block];
+        if (!block || block.classList.contains("past")) return;
+
+        e.preventDefault();
+        clearSelection();
+        state.dragging = true;
+        state.dragCol = info.col;
+        state.dragAnchor = info.block;
+        state.dragEndBlock = info.block;
+        clampSelection();
+        updateSelectionOverlay();
+        updateTooltip(e);
+      }
+
+      function onDragMove(e) {
+        if (!state.dragging) return;
+        e.preventDefault();
+        const info = blockFromEvent(e);
+        if (!info || info.col !== state.dragCol) return;
+
+        state.dragEndBlock = info.block;
+        clampSelection();
+        updateSelectionOverlay();
+        updateTooltip(e);
+      }
+
+      function onDragEnd(e) {
+        if (!state.dragging) return;
+        state.dragging = false;
+        document.getElementById("drag-tooltip").style.display = "none";
+
+        // If single click (no drag movement), select minimum duration
+        if (state.dragAnchor === state.dragEndBlock) {
+          const minBlocks = state.config.minDuration / stepMin();
+          state.dragEndBlock = state.dragAnchor + minBlocks - 1;
+          clampSelection();
+          updateSelectionOverlay();
+        }
+
+        if (isSelectionValid()) {
+          confirmSelection();
+        } else {
+          // Show hint about invalid selection
+          document.getElementById("tl-hint").textContent =
+            "Selection overlaps busy time or is out of range. Try again.";
+          setTimeout(() => {
+            if (
+              document
+                .getElementById("tl-hint")
+                .textContent.includes("overlaps")
+            ) {
+              const cfg = state.config;
+              document.getElementById("tl-hint").textContent =
+                "Drag to select \u00b7 " +
+                cfg.minDuration +
+                "\u2013" +
+                cfg.maxDuration +
+                " min";
+            }
+          }, 2000);
+          clearSelection();
+        }
+      }
+
+      function confirmSelection() {
+        const { lo, hi } = getSelectionRange();
+        const col = state.dragCol;
+        const dayDate = addDays(state.tlStartDate, col);
+        const ds = dateStr(dayDate);
+        const cfg = state.config;
+        const step = stepMin();
+        const startMin = parseHHMM(cfg.workingHoursStart);
+
+        const selStartMin = startMin + lo * step;
+        const selEndMin = startMin + (hi + 1) * step;
+        const duration = selEndMin - selStartMin;
+
+        const hh = (m) => String(Math.floor(m / 60)).padStart(2, "0");
+        const mm = (m) => String(m % 60).padStart(2, "0");
+        const startISO =
+          ds + "T" + hh(selStartMin) + ":" + mm(selStartMin) + ":00Z";
+
+        state.selectedSlotStart = startISO;
+        state.selectedDuration = duration;
+        state.selectedDate = ds;
+
+        const display =
+          hh(selStartMin) +
+          ":" +
+          mm(selStartMin) +
+          " \u2013 " +
+          hh(selEndMin) +
+          ":" +
+          mm(selEndMin);
+
+        document.getElementById("selected-time").textContent =
+          ds + " \u00b7 " + display + " UTC \u00b7 " + duration + " min";
         document.getElementById("form-error").textContent = "";
         showStep("step-form");
       }
 
-      // Navigation
-      document
-        .getElementById("back-to-date")
-        .addEventListener("click", () => showStep("step-date"));
-      document
-        .getElementById("back-to-duration")
-        .addEventListener("click", () => showStep("step-duration"));
-      document
-        .getElementById("back-to-slots")
-        .addEventListener("click", () => showStep("step-slots"));
+      // Attach drag events to the timeline wrapper
+      const tlWrap = document.getElementById("tl-wrap");
+      tlWrap.addEventListener("mousedown", onDragStart);
+      document.addEventListener("mousemove", onDragMove);
+      document.addEventListener("mouseup", onDragEnd);
+      tlWrap.addEventListener("touchstart", onDragStart, { passive: false });
+      document.addEventListener("touchmove", onDragMove, { passive: false });
+      document.addEventListener("touchend", onDragEnd);
 
-      // Booking
+      // ---- Navigation ----
+
+      document.getElementById("back-to-date").addEventListener("click", () => {
+        clearSelection();
+        showStep("step-date");
+      });
+      document
+        .getElementById("back-to-timeline")
+        .addEventListener("click", () => showStep("step-timeline"));
+
+      // ---- Booking (Step 3) ----
+
       document
         .getElementById("booking-form")
         .addEventListener("submit", async (e) => {
@@ -584,7 +1112,7 @@
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                slot: state.selectedSlot.start,
+                slot: state.selectedSlotStart,
                 duration: state.selectedDuration,
                 name: document.getElementById("guest-name").value.trim(),
                 email: document.getElementById("guest-email").value.trim(),
@@ -603,16 +1131,13 @@
             }
 
             const msg = document.getElementById("success-message");
+            const display =
+              document.getElementById("selected-time").textContent;
             msg.replaceChildren(
               el("strong", null, "Booking confirmed!"),
               document.createElement("br"),
               document.createElement("br"),
-              document.createTextNode(
-                state.selectedDate +
-                  " \u00b7 " +
-                  state.selectedSlot.display +
-                  " UTC",
-              ),
+              document.createTextNode(display),
               document.createElement("br"),
               document.createElement("br"),
               document.createTextNode(

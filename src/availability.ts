@@ -1,78 +1,44 @@
 import type { Config } from "./config";
 import type { BusyPeriod } from "./calendar";
 
-export interface Slot {
+export interface MergedBusyPeriod {
   start: string; // ISO 8601
   end: string; // ISO 8601
-  display: string; // "09:00 – 09:30"
 }
 
 /**
- * Generate available slots for a given date and duration by:
- * 1. Creating candidate slots at every step interval within working hours
- * 2. Removing slots that overlap with busy periods (including buffer)
- * 3. Removing slots in the past
+ * Expand busy periods by buffer, sort by start time, then merge overlapping intervals.
  */
-export function computeSlots(
-  config: Config,
-  dateStr: string,
+export function expandAndMergeBusy(
   busyPeriods: BusyPeriod[],
-  durationMinutes: number,
-): Slot[] {
-  const {
-    workingHoursStart,
-    workingHoursEnd,
-    slotStepMinutes,
-    bufferMinutes,
-    workingDays,
-  } = config.schedule;
-
-  const dayStart = new Date(`${dateStr}T${workingHoursStart}:00Z`);
-  const dayEnd = new Date(`${dateStr}T${workingHoursEnd}:00Z`);
-  const now = new Date();
-
-  if (!workingDays.includes(dayStart.getUTCDay())) {
-    return [];
-  }
-
-  // Generate candidate slots at every step interval
-  const candidates: Slot[] = [];
-  let cursor = dayStart.getTime();
-  const stepMs = slotStepMinutes * 60_000;
-  const durationMs = durationMinutes * 60_000;
-
-  while (cursor + durationMs <= dayEnd.getTime()) {
-    const start = new Date(cursor);
-    const end = new Date(cursor + durationMs);
-    candidates.push({
-      start: start.toISOString(),
-      end: end.toISOString(),
-      display: `${fmt(start)} – ${fmt(end)}`,
-    });
-    cursor += stepMs;
-  }
-
-  // Expand busy periods by buffer
+  bufferMinutes: number,
+): MergedBusyPeriod[] {
   const bufferMs = bufferMinutes * 60_000;
-  const expanded = busyPeriods.map((b) => ({
-    start: new Date(b.start).getTime() - bufferMs,
-    end: new Date(b.end).getTime() + bufferMs,
+
+  const expanded = busyPeriods
+    .map((b) => ({
+      start: new Date(b.start).getTime() - bufferMs,
+      end: new Date(b.end).getTime() + bufferMs,
+    }))
+    .sort((a, b) => a.start - b.start);
+
+  if (expanded.length === 0) return [];
+
+  const merged: { start: number; end: number }[] = [expanded[0]];
+  for (let i = 1; i < expanded.length; i++) {
+    const last = merged[merged.length - 1];
+    const cur = expanded[i];
+    if (cur.start <= last.end) {
+      last.end = Math.max(last.end, cur.end);
+    } else {
+      merged.push(cur);
+    }
+  }
+
+  return merged.map((m) => ({
+    start: new Date(m.start).toISOString(),
+    end: new Date(m.end).toISOString(),
   }));
-
-  return candidates.filter((slot) => {
-    const slotStart = new Date(slot.start).getTime();
-    const slotEnd = new Date(slot.end).getTime();
-
-    if (slotStart < now.getTime()) return false;
-
-    return !expanded.some(
-      (busy) => slotStart < busy.end && slotEnd > busy.start,
-    );
-  });
-}
-
-function fmt(d: Date): string {
-  return d.toISOString().slice(11, 16);
 }
 
 export function validateDate(config: Config, dateStr: string): string | null {
