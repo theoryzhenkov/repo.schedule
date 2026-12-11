@@ -10,9 +10,6 @@ dev:
 typecheck:
     tsc --noEmit
 
-get-token:
-    bun run scripts/get-token.ts
-
 docker-build:
     docker build -t schedule-theor-net .
 

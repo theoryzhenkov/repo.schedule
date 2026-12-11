@@ -1,7 +1,7 @@
 import { loadConfig } from "./config";
 import { getFreeBusy, createEvent } from "./calendar";
 import { validateDate, expandAndMergeBusy } from "./availability";
-import { sendConfirmations } from "./email";
+import { fileOwnerNotice } from "./email";
 import { resolve } from "path";
 
 const config = loadConfig();
@@ -151,7 +151,7 @@ const server = Bun.serve({
           );
         }
 
-        const event = await createEvent(config, {
+        await createEvent(config, {
           summary: `Meeting: ${name} & ${config.schedule.ownerName}`,
           description: [
             `Booked by ${name} (${email})`,
@@ -162,23 +162,23 @@ const server = Bun.serve({
             .join("\n"),
           startTime: slotStart.toISOString(),
           endTime: slotEnd.toISOString(),
+          attendeeName: name,
           attendeeEmail: email,
         });
 
         const timeDisplay = `${slot.slice(11, 16)} – ${slotEnd.toISOString().slice(11, 16)}`;
 
-        await sendConfirmations(config, {
+        await fileOwnerNotice(config, {
           guestName: name,
           guestEmail: email,
           date: slotDate,
           timeDisplay,
           notes,
-        }).catch((e) => console.error("Email send failed:", e));
+        }).catch((e) => console.error("Owner notice failed:", e));
 
         return json({
           success: true,
           message: "Booking confirmed!",
-          eventLink: event.htmlLink,
         });
       } catch (e) {
         console.error("Booking error:", e);

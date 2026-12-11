@@ -4,20 +4,33 @@ function required(name: string): string {
   return value;
 }
 
+/** Collection URLs must end in "/" so event paths resolve inside them. */
+function collectionUrl(raw: string): string {
+  const url = new URL(raw.trim());
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  return url.toString();
+}
+
 function optional(name: string, fallback: string): string {
   return process.env[name] ?? fallback;
 }
 
 export interface Config {
-  google: {
-    clientId: string;
-    clientSecret: string;
-    refreshToken: string;
-    calendarIds: string[];
-    primaryCalendarId: string;
+  stalwart: {
+    /** CalDAV collection URL that bookings are written to. */
+    calendarUrl: string;
+    /** CalDAV collection URLs whose events block slots; includes calendarUrl. */
+    busyCalendarUrls: string[];
+    /** JMAP API endpoint, e.g. http://host:8091/jmap/ */
+    jmapUrl: string;
+    username: string;
+    password: string;
+    /**
+     * Invite organizer and notice From. Must be an address of the account,
+     * or Stalwart does not send invitations.
+     */
+    senderEmail: string;
   };
-  resendApiKey: string;
-  emailFrom: string;
   schedule: {
     ownerName: string;
     ownerEmail: string;
@@ -66,19 +79,25 @@ export function loadConfig(): Config {
     throw new Error("BUFFER_MINUTES must be >= 0");
   const maxDays = parseInt(optional("MAX_DAYS_AHEAD", "30"), 10);
   const port = parseInt(optional("PORT", "3000"), 10);
+  const calendarUrl = collectionUrl(required("STALWART_CALDAV_URL"));
 
   return {
-    google: {
-      clientId: required("GOOGLE_CLIENT_ID"),
-      clientSecret: required("GOOGLE_CLIENT_SECRET"),
-      refreshToken: required("GOOGLE_REFRESH_TOKEN"),
-      calendarIds: required("GOOGLE_CALENDAR_IDS")
-        .split(",")
-        .map((id) => id.trim()),
-      primaryCalendarId: optional("GOOGLE_PRIMARY_CALENDAR_ID", "primary"),
+    stalwart: {
+      calendarUrl,
+      busyCalendarUrls: [
+        ...new Set([
+          calendarUrl,
+          ...optional("STALWART_CALDAV_BUSY_URLS", "")
+            .split(",")
+            .filter((u) => u.trim())
+            .map(collectionUrl),
+        ]),
+      ],
+      jmapUrl: collectionUrl(required("STALWART_JMAP_URL")),
+      username: required("STALWART_USERNAME"),
+      password: required("STALWART_PASSWORD"),
+      senderEmail: required("STALWART_SENDER_EMAIL"),
     },
-    resendApiKey: required("RESEND_API_KEY"),
-    emailFrom: required("EMAIL_FROM"),
     schedule: {
       ownerName: required("OWNER_NAME"),
       ownerEmail: required("OWNER_EMAIL"),
