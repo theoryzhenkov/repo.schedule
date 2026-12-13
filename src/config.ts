@@ -21,18 +21,20 @@ export interface Config {
     calendarUrl: string;
     /** CalDAV collection URLs whose events block slots; includes calendarUrl. */
     busyCalendarUrls: string[];
-    /** JMAP API endpoint, e.g. http://host:8091/jmap/ */
-    jmapUrl: string;
+    /** The account's CalDAV schedule outbox, for the owner's free/busy. */
+    outboxUrl: string;
     username: string;
     password: string;
     /**
-     * Invite organizer and notice From. Must be an address of the account,
-     * or Stalwart does not send invitations.
+     * Invite organizer. Must be an address of the account, or Stalwart does
+     * not send invitations.
      */
     senderEmail: string;
   };
   schedule: {
     ownerName: string;
+    /** Owner's address on the same server: invited to every booking, and
+     * whose busy time blocks slots. */
     ownerEmail: string;
     timezone: string;
     workingDays: number[];
@@ -93,7 +95,7 @@ export function loadConfig(): Config {
             .map(collectionUrl),
         ]),
       ],
-      jmapUrl: collectionUrl(required("STALWART_JMAP_URL")),
+      outboxUrl: collectionUrl(required("STALWART_OUTBOX_URL")),
       username: required("STALWART_USERNAME"),
       password: required("STALWART_PASSWORD"),
       senderEmail: required("STALWART_SENDER_EMAIL"),

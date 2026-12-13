@@ -1,6 +1,13 @@
 import type { Config } from "./config";
 import { stalwartAuthHeader } from "./stalwart";
-import { buildEvent, parseFreeBusy, toICalUtc, type BusyPeriod } from "./ical";
+import {
+  buildEvent,
+  buildFreeBusyRequest,
+  parseFreeBusy,
+  scheduleStatuses,
+  toICalUtc,
+  type BusyPeriod,
+} from "./ical";
 
 export type { BusyPeriod };
 
@@ -33,18 +40,63 @@ async function freeBusyFor(
   return parseFreeBusy(await res.text());
 }
 
-/** Busy periods across every configured busy calendar. */
+/**
+ * The owner's busy time, asked of the server through the schedule outbox.
+ * The app account cannot read the owner's calendars, but free/busy lookups
+ * are open to every account on the server.
+ */
+async function ownerFreeBusy(
+  config: Config,
+  timeMin: string,
+  timeMax: string,
+): Promise<BusyPeriod[]> {
+  const organizer = config.stalwart.senderEmail;
+  const owner = config.schedule.ownerEmail;
+  const res = await fetch(config.stalwart.outboxUrl, {
+    method: "POST",
+    headers: {
+      Authorization: stalwartAuthHeader(config),
+      "Content-Type": "text/calendar; charset=utf-8",
+      Originator: `mailto:${organizer}`,
+      Recipient: `mailto:${owner}`,
+    },
+    body: buildFreeBusyRequest({
+      uid: `${crypto.randomUUID()}@schedule.theor.net`,
+      start: timeMin,
+      end: timeMax,
+      organizer,
+      attendee: owner,
+    }),
+  });
+  const xml = await res.text();
+  if (!res.ok) {
+    throw new Error(`free/busy request failed: ${res.status} ${xml}`);
+  }
+  // A failed lookup still answers 200 with an empty period list; treating
+  // that as "free" would double-book, so every recipient must succeed.
+  const statuses = scheduleStatuses(xml);
+  if (statuses.length === 0 || statuses.some((s) => !s.startsWith("2."))) {
+    throw new Error(`free/busy request refused: ${statuses.join(", ") || xml}`);
+  }
+  return parseFreeBusy(xml);
+}
+
+/**
+ * Busy periods of the owner plus every configured busy calendar of the app
+ * account, which holds the bookings it made.
+ */
 export async function getFreeBusy(
   config: Config,
   timeMin: string,
   timeMax: string,
 ): Promise<BusyPeriod[]> {
-  const perCalendar = await Promise.all(
-    config.stalwart.busyCalendarUrls.map((url) =>
+  const periods = await Promise.all([
+    ownerFreeBusy(config, timeMin, timeMax),
+    ...config.stalwart.busyCalendarUrls.map((url) =>
       freeBusyFor(config, url, timeMin, timeMax),
     ),
-  );
-  return perCalendar.flat();
+  ]);
+  return periods.flat();
 }
 
 export interface CreateEventParams {
@@ -57,9 +109,9 @@ export interface CreateEventParams {
 }
 
 /**
- * Store the booking in the owner's calendar. The CalDAV server (Stalwart)
- * emails the attendee an invitation because the event has an organizer
- * and an RSVP attendee.
+ * Store the booking in the app account's calendar, organized by it, with
+ * the owner and the guest as attendees. Stalwart then puts the invitation
+ * in the owner's calendar and Inbox, and emails the guest theirs.
  */
 export async function createEvent(
   config: Config,
@@ -76,7 +128,10 @@ export async function createEvent(
       name: config.schedule.ownerName,
       email: config.stalwart.senderEmail,
     },
-    attendee: { name: params.attendeeName, email: params.attendeeEmail },
+    attendees: [
+      { name: config.schedule.ownerName, email: config.schedule.ownerEmail },
+      { name: params.attendeeName, email: params.attendeeEmail },
+    ],
   });
 
   const url = new URL(`${id}.ics`, config.stalwart.calendarUrl);

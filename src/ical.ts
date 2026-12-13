@@ -1,5 +1,5 @@
-// Minimal iCalendar (RFC 5545) helpers: just enough to read a CalDAV
-// free-busy-query response and write a single booking event.
+// Minimal iCalendar (RFC 5545) helpers: just enough to ask for and read
+// free/busy time and to write a single booking event.
 
 export interface BusyPeriod {
   start: string; // ISO 8601
@@ -89,19 +89,25 @@ export function foldLine(line: string): string {
   return parts.join("\r\n ");
 }
 
+export interface Person {
+  name: string;
+  email: string;
+}
+
 export interface BookingEvent {
   uid: string;
   summary: string;
   description: string;
   start: string; // ISO 8601
   end: string; // ISO 8601
-  organizer: { name: string; email: string };
-  attendee: { name: string; email: string };
+  organizer: Person;
+  attendees: Person[];
 }
 
 /**
- * A VCALENDAR with one VEVENT. The attendee carries RSVP so the CalDAV
- * server sends them an iMIP invitation on creation.
+ * A VCALENDAR with one VEVENT. Attendees carry RSVP so the CalDAV server
+ * sends each an invitation on creation: by iMIP email to outside addresses,
+ * straight into the calendar for its own accounts.
  */
 export function buildEvent(event: BookingEvent, now = new Date()): string {
   const lines = [
@@ -117,10 +123,49 @@ export function buildEvent(event: BookingEvent, now = new Date()): string {
     `SUMMARY:${escapeText(event.summary)}`,
     `DESCRIPTION:${escapeText(event.description)}`,
     `ORGANIZER;CN=${paramValue(event.organizer.name)}:mailto:${event.organizer.email}`,
-    `ATTENDEE;CN=${paramValue(event.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${event.attendee.email}`,
+    ...event.attendees.map(
+      (a) =>
+        `ATTENDEE;CN=${paramValue(a.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${a.email}`,
+    ),
     "STATUS:CONFIRMED",
     "END:VEVENT",
     "END:VCALENDAR",
   ];
   return lines.map(foldLine).join("\r\n") + "\r\n";
+}
+
+export interface FreeBusyRequest {
+  uid: string;
+  start: string; // ISO 8601
+  end: string; // ISO 8601
+  organizer: string; // email
+  attendee: string; // email whose busy time is asked for
+}
+
+/** An iTIP VFREEBUSY REQUEST, POSTed to the organizer's schedule outbox. */
+export function buildFreeBusyRequest(req: FreeBusyRequest, now = new Date()): string {
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//theor.net//schedule//EN",
+    "METHOD:REQUEST",
+    "BEGIN:VFREEBUSY",
+    `UID:${req.uid}`,
+    `DTSTAMP:${toICalUtc(now.toISOString())}`,
+    `DTSTART:${toICalUtc(req.start)}`,
+    `DTEND:${toICalUtc(req.end)}`,
+    `ORGANIZER:mailto:${req.organizer}`,
+    `ATTENDEE:mailto:${req.attendee}`,
+    "END:VFREEBUSY",
+    "END:VCALENDAR",
+  ];
+  return lines.map(foldLine).join("\r\n") + "\r\n";
+}
+
+/**
+ * Request statuses of a CalDAV schedule-response, one per recipient
+ * (RFC 6638 §6.1.4), e.g. "2.0;Success".
+ */
+export function scheduleStatuses(xml: string): string[] {
+  return [...xml.matchAll(/<(?:\w+:)?request-status>([^<]*)</g)].map((m) => m[1].trim());
 }
