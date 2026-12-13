@@ -54,8 +54,14 @@ function inbox(config: Config): Promise<Inbox> {
     }
     const session = (await res.json()) as {
       primaryAccounts: Record<string, string>;
+      accounts: Record<string, unknown>;
     };
-    const accountId = session.primaryAccounts["urn:ietf:params:jmap:mail"];
+    // Stalwart leaves the mail entry out of primaryAccounts for an app
+    // password, even one allowed to file mail; its only account is ours.
+    const accountId =
+      session.primaryAccounts["urn:ietf:params:jmap:mail"] ??
+      Object.keys(session.accounts)[0];
+    if (!accountId) throw new Error("JMAP session lists no account");
 
     const [query] = await jmap(config, [
       ["Mailbox/query", { accountId, filter: { role: "inbox" } }, "m"],
