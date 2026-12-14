@@ -1,4 +1,5 @@
 import type { JitsiConfig } from "./jitsi";
+import { parseMeetingTypes, type MeetingType } from "./meeting-types";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -15,6 +16,20 @@ function collectionUrl(raw: string): string {
 
 function optional(name: string, fallback: string): string {
   return process.env[name] ?? fallback;
+}
+
+/** Minutes before the start, from a comma list; empty means no reminders. */
+export function parseReminderMinutes(raw: string): number[] {
+  return raw
+    .split(",")
+    .map((r) => r.trim())
+    .filter(Boolean)
+    .map((r) => {
+      const n = Number(r);
+      if (!Number.isInteger(n) || n <= 0)
+        throw new Error(`Invalid reminder minutes: ${r}`);
+      return n;
+    });
 }
 
 export interface Config {
@@ -44,7 +59,12 @@ export interface Config {
     slotStepMinutes: number;
     bufferMinutes: number;
     maxDaysAhead: number;
+    meetingTypes: MeetingType[];
+    /** One display alarm per value, minutes before the start. */
+    reminderMinutes: number[];
   };
+  /** Signed reschedule/cancel links; bookings get none without it. */
+  manage: { secret: string; publicUrl: string } | null;
   /** Self-hosted Jitsi for call links; bookings get none without it. */
   jitsi: JitsiConfig | null;
   port: number;
@@ -113,7 +133,21 @@ export function loadConfig(): Config {
       slotStepMinutes: slotStep,
       bufferMinutes: buffer,
       maxDaysAhead: maxDays,
+      meetingTypes: parseMeetingTypes(process.env.MEETING_TYPES, slotStep, {
+        workingHoursStart,
+        workingHoursEnd,
+      }),
+      reminderMinutes: parseReminderMinutes(optional("REMINDER_MINUTES", "60")),
     },
+    manage: process.env.BOOKING_TOKEN_SECRET
+      ? {
+          secret: process.env.BOOKING_TOKEN_SECRET,
+          publicUrl: optional("PUBLIC_URL", "https://schedule.theor.net").replace(
+            /\/+$/,
+            "",
+          ),
+        }
+      : null,
     jitsi:
       process.env.JITSI_URL && process.env.JITSI_JWT_SECRET
         ? {

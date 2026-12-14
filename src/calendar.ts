@@ -1,6 +1,12 @@
 import type { Config } from "./config";
 import { stalwartAuthHeader } from "./stalwart";
-import { buildEvent, parseFreeBusy, toICalUtc, type BusyPeriod } from "./ical";
+import {
+  buildEvent,
+  parseFreeBusy,
+  toICalUtc,
+  type BookingEvent,
+  type BusyPeriod,
+} from "./ical";
 
 export type { BusyPeriod };
 
@@ -47,52 +53,40 @@ export async function getFreeBusy(
   return perCalendar.flat();
 }
 
-export interface CreateEventParams {
-  summary: string;
-  description: string;
-  startTime: string;
-  endTime: string;
-  attendeeName: string;
-  attendeeEmail: string;
-  location?: string;
+/** An update hit a missing event: the owner deleted it, or it never existed. */
+export class EventGoneError extends Error {
+  constructor() {
+    super("Event no longer exists");
+  }
 }
 
 /**
- * Store the booking in the owner's calendar. The CalDAV server (Stalwart)
- * emails the attendee an invitation because the event has an organizer
- * and an RSVP attendee.
+ * Store a booking event at `<id>.ics` in the owner's calendar. The CalDAV
+ * server (Stalwart) emails the attendee an invitation, update or
+ * cancellation, because the event has an organizer and an RSVP attendee.
+ *
+ * "create" refuses to overwrite; "update" refuses to create, so a stale link
+ * cannot bring back an event the owner deleted (throws EventGoneError).
  */
-export async function createEvent(
+export async function putEvent(
   config: Config,
-  params: CreateEventParams,
+  id: string,
+  event: BookingEvent,
+  mode: "create" | "update",
 ): Promise<void> {
-  const id = crypto.randomUUID();
-  const ics = buildEvent({
-    uid: `${id}@schedule.theor.net`,
-    summary: params.summary,
-    description: params.description,
-    start: params.startTime,
-    end: params.endTime,
-    organizer: {
-      name: config.schedule.ownerName,
-      email: config.stalwart.senderEmail,
-    },
-    attendee: { name: params.attendeeName, email: params.attendeeEmail },
-    location: params.location,
-  });
-
   const url = new URL(`${id}.ics`, config.stalwart.calendarUrl);
   const res = await fetch(url, {
     method: "PUT",
     headers: {
       Authorization: stalwartAuthHeader(config),
       "Content-Type": "text/calendar; charset=utf-8",
-      "If-None-Match": "*",
+      ...(mode === "create" ? { "If-None-Match": "*" } : { "If-Match": "*" }),
     },
-    body: ics,
+    body: buildEvent(event),
   });
 
+  if (mode === "update" && res.status === 412) throw new EventGoneError();
   if (!res.ok) {
-    throw new Error(`Create event failed: ${res.status} ${await res.text()}`);
+    throw new Error(`Put event failed: ${res.status} ${await res.text()}`);
   }
 }

@@ -99,6 +99,34 @@ export interface BookingEvent {
   attendee: { name: string; email: string };
   /** Call link, shown as the location and as a clickable URL. */
   location?: string;
+  /**
+   * SEQUENCE. Clients and servers ignore an update that does not raise it,
+   * so every write for a UID needs a higher value than the one before.
+   */
+  sequence?: number;
+  /** CANCELLED makes the server send the attendee a cancellation. */
+  status?: "CONFIRMED" | "CANCELLED";
+  /** Minutes before the start at which to raise a display alarm; one VALARM each. */
+  reminderMinutes?: number[];
+}
+
+/**
+ * Monotonic SEQUENCE for writes the app cannot read back: seconds since
+ * 2026-01-01 UTC. It stays within a 32-bit integer until 2094 and sits far
+ * above whatever a calendar client reaches by adding 1 per edit.
+ */
+export function eventSequence(now = new Date()): number {
+  return Math.floor((now.getTime() - Date.UTC(2026, 0, 1)) / 1000);
+}
+
+function alarm(minutes: number, summary: string): string[] {
+  return [
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    `DESCRIPTION:${escapeText(summary)}`,
+    `TRIGGER:-PT${minutes}M`,
+    "END:VALARM",
+  ];
 }
 
 /**
@@ -123,7 +151,9 @@ export function buildEvent(event: BookingEvent, now = new Date()): string {
       : []),
     `ORGANIZER;CN=${paramValue(event.organizer.name)}:mailto:${event.organizer.email}`,
     `ATTENDEE;CN=${paramValue(event.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${event.attendee.email}`,
-    "STATUS:CONFIRMED",
+    ...(event.sequence === undefined ? [] : [`SEQUENCE:${event.sequence}`]),
+    `STATUS:${event.status ?? "CONFIRMED"}`,
+    ...(event.reminderMinutes ?? []).flatMap((m) => alarm(m, event.summary)),
     "END:VEVENT",
     "END:VCALENDAR",
   ];

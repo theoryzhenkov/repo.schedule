@@ -367,6 +367,28 @@
         cursor: not-allowed;
       }
 
+      .btn-secondary {
+        background: #fff;
+        color: #005;
+        border: 1px solid #005;
+        padding: 0.5rem 1.25rem;
+        font-size: 0.875rem;
+        font-family: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn-secondary:hover {
+        background: #f0f0f8;
+      }
+      .btn-secondary:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .manage-actions {
+        display: flex;
+        gap: 0.5rem;
+      }
+
       .error {
         color: #900;
         font-size: 0.8125rem;
@@ -384,12 +406,30 @@
   <body>
     <main>
       <h1 id="owner-name">Schedule a meeting</h1>
-      <p class="subtitle">
+      <p class="subtitle" id="subtitle">
         Pick a date and time that works for you. All times are in UTC.
       </p>
 
+      <!-- Manage: an existing booking -->
+      <div id="step-manage" class="step">
+        <p class="step-label">Your booking</p>
+        <div class="selected-time" id="manage-details"></div>
+        <div class="manage-actions">
+          <button type="button" class="btn-submit" id="btn-reschedule">
+            Reschedule
+          </button>
+          <button type="button" class="btn-secondary" id="btn-cancel">
+            Cancel booking
+          </button>
+        </div>
+        <div id="manage-error" class="error"></div>
+      </div>
+
       <!-- Step 1: Date -->
-      <div id="step-date" class="step active">
+      <div id="step-date" class="step">
+        <a class="back" id="back-to-manage" style="display: none"
+          >&larr; Back to your booking</a
+        >
         <p class="step-label">Select a date</p>
         <div class="cal-nav">
           <button id="cal-prev">&larr;</button>
@@ -420,9 +460,10 @@
       <!-- Step 3: Form -->
       <div id="step-form" class="step">
         <a class="back" id="back-to-timeline">&larr; Back to timeline</a>
-        <p class="step-label">Confirm your booking</p>
+        <p class="step-label" id="form-label">Confirm your booking</p>
         <div class="selected-time" id="selected-time"></div>
         <form id="booking-form">
+          <div id="guest-fields">
           <div class="form-group">
             <label for="guest-name">Name</label>
             <input type="text" id="guest-name" required autocomplete="name" />
@@ -444,6 +485,7 @@
               ></label
             >
             <textarea id="guest-notes"></textarea>
+          </div>
           </div>
           <button type="submit" class="btn-submit" id="btn-book">
             Confirm booking
@@ -478,6 +520,11 @@
         // Selection result
         selectedSlotStart: null, // ISO string
         selectedDuration: null, // minutes
+        // Mode
+        typeSlug: null, // /<slug> page: meeting type
+        token: null, // /manage page: signed booking token
+        rescheduling: false, // picking a new time for the booked meeting
+        booking: null, // /manage page: {name, start, end, title}
       };
 
       const MONTHS = [
@@ -557,13 +604,105 @@
         return h * 60 + m;
       }
 
+      function hhmmOf(d) {
+        return d.toISOString().slice(11, 16);
+      }
+
+      function describeWindow(startISO, endISO) {
+        const start = new Date(startISO);
+        const end = new Date(endISO);
+        const minutes = (end - start) / 60_000;
+        return (
+          dateStr(start) +
+          " \u00b7 " +
+          hhmmOf(start) +
+          " \u2013 " +
+          hhmmOf(end) +
+          " UTC \u00b7 " +
+          minutes +
+          " min"
+        );
+      }
+
+      function selectionHint() {
+        const cfg = state.config;
+        return cfg.minDuration === cfg.maxDuration
+          ? "Click to select \u00b7 " + cfg.minDuration + " min"
+          : "Drag to select \u00b7 " +
+              cfg.minDuration +
+              "\u2013" +
+              cfg.maxDuration +
+              " min";
+      }
+
+      function showMessage(...nodes) {
+        document.getElementById("success-message").replaceChildren(...nodes);
+        showStep("step-success");
+      }
+
+      function manageLinkNodes(url) {
+        if (!url) return [];
+        return [
+          document.createElement("br"),
+          document.createElement("br"),
+          document.createTextNode("Need to change it? "),
+          el("a", { href: url }, "Reschedule or cancel"),
+          document.createTextNode("."),
+        ];
+      }
+
       // ---- Init ----
 
       async function init() {
-        const res = await fetch("/api/config");
-        state.config = await res.json();
-        document.getElementById("owner-name").textContent =
-          "Schedule a meeting with " + state.config.ownerName;
+        const path = location.pathname.replace(/\/+$/, "");
+        if (path === "/manage") {
+          state.token = new URLSearchParams(location.search).get("t") || "";
+        } else if (path !== "") {
+          state.typeSlug = path.slice(1);
+        }
+
+        if (state.token !== null) {
+          const res = await fetch(
+            "/api/manage?t=" + encodeURIComponent(state.token),
+          );
+          const data = await res.json();
+          if (!res.ok) {
+            document.getElementById("owner-name").textContent =
+              "Manage your booking";
+            document.getElementById("subtitle").textContent = "";
+            showMessage(document.createTextNode(data.error));
+            return;
+          }
+          state.config = data.config;
+          state.booking = data.booking;
+          document.getElementById("owner-name").textContent =
+            "Manage your booking";
+          document.getElementById("subtitle").textContent =
+            "All times are in UTC.";
+          document.getElementById("manage-details").textContent =
+            state.booking.title +
+            " with " +
+            state.config.ownerName +
+            " \u00b7 " +
+            describeWindow(state.booking.start, state.booking.end);
+          showStep("step-manage");
+        } else {
+          const res = await fetch(
+            "/api/config" +
+              (state.typeSlug
+                ? "?type=" + encodeURIComponent(state.typeSlug)
+                : ""),
+          );
+          state.config = await res.json();
+          const type = state.config.type;
+          document.getElementById("owner-name").textContent = type
+            ? type.title
+            : "Schedule a meeting with " + state.config.ownerName;
+          document.getElementById("subtitle").textContent =
+            (type && type.description ? type.description + " " : "") +
+            "Pick a date and time that works for you. All times are in UTC.";
+          showStep("step-date");
+        }
         const now = new Date();
         state.viewYear = now.getUTCFullYear();
         state.viewMonth = now.getUTCMonth();
@@ -665,7 +804,10 @@
             "/api/busy?from=" +
               encodeURIComponent(from) +
               "&to=" +
-              encodeURIComponent(to),
+              encodeURIComponent(to) +
+              (state.rescheduling
+                ? "&t=" + encodeURIComponent(state.token)
+                : ""),
           );
           if (seq !== state.fetchSeq) return; // stale
           const data = await res.json();
@@ -819,12 +961,7 @@
         // Set grid height
         grid.style.height = 28 + total * BLOCK_HEIGHT + "px";
 
-        document.getElementById("tl-hint").textContent =
-          "Drag to select \u00b7 " +
-          cfg.minDuration +
-          "\u2013" +
-          cfg.maxDuration +
-          " min";
+        document.getElementById("tl-hint").textContent = selectionHint();
       }
 
       // ---- Drag Interaction ----
@@ -1026,13 +1163,8 @@
                 .getElementById("tl-hint")
                 .textContent.includes("overlaps")
             ) {
-              const cfg = state.config;
               document.getElementById("tl-hint").textContent =
-                "Drag to select \u00b7 " +
-                cfg.minDuration +
-                "\u2013" +
-                cfg.maxDuration +
-                " min";
+                selectionHint();
             }
           }, 2000);
           clearSelection();
@@ -1073,6 +1205,14 @@
         document.getElementById("selected-time").textContent =
           ds + " \u00b7 " + display + " UTC \u00b7 " + duration + " min";
         document.getElementById("form-error").textContent = "";
+        document.getElementById("form-label").textContent = state.rescheduling
+          ? "Confirm your new time"
+          : "Confirm your booking";
+        document.getElementById("guest-fields").style.display =
+          state.rescheduling ? "none" : "";
+        for (const id of ["guest-name", "guest-email", "guest-notes"])
+          document.getElementById(id).disabled = state.rescheduling;
+        document.getElementById("btn-book").textContent = submitLabel();
         showStep("step-form");
       }
 
@@ -1086,6 +1226,10 @@
       document.addEventListener("touchend", onDragEnd);
 
       // ---- Navigation ----
+
+      function submitLabel() {
+        return state.rescheduling ? "Confirm new time" : "Confirm booking";
+      }
 
       document.getElementById("back-to-date").addEventListener("click", () => {
         clearSelection();
@@ -1105,50 +1249,113 @@
           const errorEl = document.getElementById("form-error");
           errorEl.textContent = "";
           btn.disabled = true;
-          btn.textContent = "Booking...";
+          btn.textContent = state.rescheduling ? "Moving..." : "Booking...";
 
           try {
-            const res = await fetch("/api/book", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                slot: state.selectedSlotStart,
-                duration: state.selectedDuration,
-                name: document.getElementById("guest-name").value.trim(),
-                email: document.getElementById("guest-email").value.trim(),
-                notes:
-                  document.getElementById("guest-notes").value.trim() ||
-                  undefined,
-              }),
-            });
+            const res = await fetch(
+              state.rescheduling ? "/api/reschedule" : "/api/book",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(
+                  state.rescheduling
+                    ? { token: state.token, slot: state.selectedSlotStart }
+                    : {
+                        slot: state.selectedSlotStart,
+                        duration: state.selectedDuration,
+                        type: state.typeSlug || undefined,
+                        name: document.getElementById("guest-name").value.trim(),
+                        email: document
+                          .getElementById("guest-email")
+                          .value.trim(),
+                        notes:
+                          document.getElementById("guest-notes").value.trim() ||
+                          undefined,
+                      },
+                ),
+              },
+            );
 
             const data = await res.json();
             if (!res.ok) {
               errorEl.textContent = data.error;
               btn.disabled = false;
-              btn.textContent = "Confirm booking";
+              btn.textContent = submitLabel();
               return;
             }
 
-            const msg = document.getElementById("success-message");
             const display =
               document.getElementById("selected-time").textContent;
-            msg.replaceChildren(
-              el("strong", null, "Booking confirmed!"),
+            showMessage(
+              el(
+                "strong",
+                null,
+                state.rescheduling ? "Booking moved!" : "Booking confirmed!",
+              ),
               document.createElement("br"),
               document.createElement("br"),
               document.createTextNode(display),
               document.createElement("br"),
               document.createElement("br"),
               document.createTextNode(
-                "A calendar invite is on its way to your inbox. You can close this page.",
+                state.rescheduling
+                  ? "An updated calendar invite is on its way to your inbox. You can close this page."
+                  : "A calendar invite is on its way to your inbox. You can close this page.",
               ),
+              ...manageLinkNodes(data.manageUrl),
             );
-            showStep("step-success");
           } catch {
             errorEl.textContent = "Something went wrong. Please try again.";
             btn.disabled = false;
-            btn.textContent = "Confirm booking";
+            btn.textContent = submitLabel();
+          }
+        });
+
+      // ---- Manage (existing booking) ----
+
+      document.getElementById("btn-reschedule").addEventListener("click", () => {
+        state.rescheduling = true;
+        document.getElementById("back-to-manage").style.display = "";
+        showStep("step-date");
+      });
+
+      document.getElementById("back-to-manage").addEventListener("click", () => {
+        state.rescheduling = false;
+        clearSelection();
+        showStep("step-manage");
+      });
+
+      document
+        .getElementById("btn-cancel")
+        .addEventListener("click", async () => {
+          if (!confirm("Cancel this booking?")) return;
+          const btn = document.getElementById("btn-cancel");
+          const errorEl = document.getElementById("manage-error");
+          errorEl.textContent = "";
+          btn.disabled = true;
+          try {
+            const res = await fetch("/api/cancel", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ token: state.token }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              errorEl.textContent = data.error;
+              btn.disabled = false;
+              return;
+            }
+            showMessage(
+              el("strong", null, "Booking cancelled."),
+              document.createElement("br"),
+              document.createElement("br"),
+              document.createTextNode(
+                "A cancellation is on its way to your inbox. You can close this page.",
+              ),
+            );
+          } catch {
+            errorEl.textContent = "Something went wrong. Please try again.";
+            btn.disabled = false;
           }
         });
 

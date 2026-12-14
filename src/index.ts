@@ -1,8 +1,25 @@
 import { loadConfig } from "./config";
-import { getFreeBusy, createEvent } from "./calendar";
-import { validateDate, expandAndMergeBusy } from "./availability";
-import { fileOwnerNotice } from "./email";
+import { getFreeBusy, putEvent, EventGoneError } from "./calendar";
+import { expandAndMergeBusy, isSlotFree, subtractInterval } from "./availability";
+import {
+  bookedNotice,
+  cancelledNotice,
+  fileOwnerNotice,
+  movedNotice,
+  type OwnerNotice,
+} from "./email";
 import { meetingLink, newRoomName } from "./jitsi";
+import {
+  bookingEvent,
+  durationRange,
+  findType,
+  manageUrl,
+  rulesFor,
+  validateDuration,
+  validateWindow,
+} from "./booking";
+import { signBookingToken, verifyBookingToken, type Booking } from "./token";
+import type { MeetingType } from "./meeting-types";
 import { resolve } from "path";
 
 const config = loadConfig();
@@ -20,6 +37,243 @@ function error(message: string, status = 400): Response {
   return json({ error: message }, status);
 }
 
+const LINK_INVALID = "This link is invalid or has expired.";
+const BOOKING_GONE = "This booking no longer exists.";
+
+/** Parsed JSON object body, or the error response to send instead. */
+async function readBody(req: Request): Promise<Record<string, any> | Response> {
+  const contentLength = parseInt(req.headers.get("content-length") || "0", 10);
+  if (contentLength > 10_000) return error("Request body too large", 413);
+  try {
+    const body = await req.json();
+    if (typeof body !== "object" || body === null || Array.isArray(body))
+      return error("Invalid JSON body");
+    return body;
+  } catch {
+    return error("Invalid JSON body");
+  }
+}
+
+/** What the page needs to run for a meeting type (or the untyped page). */
+function pageConfig(type?: MeetingType) {
+  const rules = rulesFor(config, type);
+  const { min, max } = durationRange(config, type);
+  return {
+    ownerName: config.schedule.ownerName,
+    timezone: config.schedule.timezone,
+    ...rules,
+    type: type
+      ? { slug: type.slug, title: type.title, description: type.description ?? null }
+      : null,
+    slotDurations: type ? [type.duration] : config.schedule.slotDurations,
+    slotStepMinutes: config.schedule.slotStepMinutes,
+    bufferMinutes: config.schedule.bufferMinutes,
+    minDuration: min,
+    maxDuration: max,
+    maxDaysAhead: config.schedule.maxDaysAhead,
+  };
+}
+
+/** Whether [start, end) is free in the owner's calendars, buffers included. */
+async function slotIsFree(
+  start: Date,
+  end: Date,
+  ignore?: { start: string; end: string },
+): Promise<boolean> {
+  const day = start.toISOString().slice(0, 10);
+  const busy = await getFreeBusy(config, `${day}T00:00:00Z`, `${day}T23:59:59Z`);
+  return isSlotFree(busy, config.schedule.bufferMinutes, start, end, ignore);
+}
+
+/** Call and manage links for a booking; the manage token carries the booking. */
+function linksFor(booking: Booking) {
+  const callLink =
+    config.jitsi && booking.room
+      ? meetingLink(config.jitsi, booking.room, new Date(booking.start), new Date(booking.end))
+      : undefined;
+  const link = config.manage
+    ? manageUrl(config.manage, signBookingToken(config.manage.secret, booking))
+    : undefined;
+  return { callLink, manageUrl: link };
+}
+
+function fileNotice(notice: OwnerNotice): Promise<void> {
+  return fileOwnerNotice(config, notice).catch((e) =>
+    console.error("Owner notice failed:", e),
+  );
+}
+
+function openToken(token: unknown): Booking | null {
+  if (!config.manage || typeof token !== "string") return null;
+  return verifyBookingToken(config.manage.secret, token);
+}
+
+async function handleBook(req: Request): Promise<Response> {
+  const body = await readBody(req);
+  if (body instanceof Response) return body;
+
+  const slot = typeof body.slot === "string" ? body.slot.trim() : "";
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 200) : "";
+  const email = typeof body.email === "string" ? body.email.trim().slice(0, 200) : "";
+  const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 2000) : "";
+  const duration = body.duration;
+  if (!slot || !name || !email || !duration) {
+    return error("Missing required fields: slot, duration, name, email");
+  }
+
+  const type = findType(config, body.type);
+  if (body.type !== undefined && !type) return error("Unknown meeting type", 404);
+
+  const durationError = validateDuration(config, type, duration);
+  if (durationError) return error(durationError);
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return error("Invalid email address");
+  }
+
+  const slotStart = new Date(slot);
+  const slotEnd = new Date(slotStart.getTime() + duration * 60_000);
+  const windowError = validateWindow(config, rulesFor(config, type), slotStart, slotEnd);
+  if (windowError) return error(windowError);
+
+  try {
+    // Re-check availability to prevent double-booking
+    if (!(await slotIsFree(slotStart, slotEnd))) {
+      return error(
+        "This slot is no longer available. Please choose another time.",
+        409,
+      );
+    }
+
+    const booking: Booking = {
+      id: crypto.randomUUID(),
+      name,
+      email,
+      notes: notes || undefined,
+      type: type?.slug,
+      start: slotStart.toISOString(),
+      end: slotEnd.toISOString(),
+      room: config.jitsi ? newRoomName() : undefined,
+    };
+    const links = linksFor(booking);
+    await putEvent(config, booking.id, bookingEvent(config, booking, links), "create");
+
+    await fileNotice(
+      bookedNotice({
+        guestName: name,
+        guestEmail: email,
+        start: booking.start,
+        end: booking.end,
+        notes: booking.notes,
+        callLink: links.callLink,
+      }),
+    );
+
+    return json({
+      success: true,
+      message: "Booking confirmed!",
+      manageUrl: links.manageUrl ?? null,
+    });
+  } catch (e) {
+    console.error("Booking error:", e);
+    return error("Failed to create booking", 500);
+  }
+}
+
+async function handleCancel(req: Request): Promise<Response> {
+  const body = await readBody(req);
+  if (body instanceof Response) return body;
+  const booking = openToken(body.token);
+  if (!booking) return error(LINK_INVALID, 403);
+
+  try {
+    await putEvent(
+      config,
+      booking.id,
+      bookingEvent(config, booking, { cancelled: true }),
+      "update",
+    );
+  } catch (e) {
+    if (e instanceof EventGoneError) return error(BOOKING_GONE, 410);
+    console.error("Cancel error:", e);
+    return error("Failed to cancel booking", 500);
+  }
+
+  await fileNotice(
+    cancelledNotice({
+      guestName: booking.name,
+      guestEmail: booking.email,
+      start: booking.start,
+      end: booking.end,
+    }),
+  );
+  return json({ success: true, message: "Booking cancelled." });
+}
+
+async function handleReschedule(req: Request): Promise<Response> {
+  const body = await readBody(req);
+  if (body instanceof Response) return body;
+  const booking = openToken(body.token);
+  if (!booking) return error(LINK_INVALID, 403);
+  if (typeof body.slot !== "string") return error("Missing required field: slot");
+
+  // Same meeting type and duration. A type dropped from the config since
+  // the booking was made falls back to the global days and hours.
+  const type = findType(config, booking.type);
+  const duration =
+    (new Date(booking.end).getTime() - new Date(booking.start).getTime()) / 60_000;
+  const slotStart = new Date(body.slot.trim());
+  const slotEnd = new Date(slotStart.getTime() + duration * 60_000);
+  const windowError = validateWindow(config, rulesFor(config, type), slotStart, slotEnd);
+  if (windowError) return error(windowError);
+
+  try {
+    const own = { start: booking.start, end: booking.end };
+    if (!(await slotIsFree(slotStart, slotEnd, own))) {
+      return error(
+        "This slot is no longer available. Please choose another time.",
+        409,
+      );
+    }
+
+    const moved: Booking = {
+      ...booking,
+      start: slotStart.toISOString(),
+      end: slotEnd.toISOString(),
+    };
+    const links = linksFor(moved);
+    await putEvent(config, moved.id, bookingEvent(config, moved, links), "update");
+
+    await fileNotice(
+      movedNotice({
+        guestName: moved.name,
+        guestEmail: moved.email,
+        from: own,
+        to: { start: moved.start, end: moved.end },
+        callLink: links.callLink,
+      }),
+    );
+    return json({
+      success: true,
+      message: "Booking moved!",
+      start: moved.start,
+      end: moved.end,
+      manageUrl: links.manageUrl ?? null,
+    });
+  } catch (e) {
+    if (e instanceof EventGoneError) return error(BOOKING_GONE, 410);
+    console.error("Reschedule error:", e);
+    return error("Failed to reschedule booking", 500);
+  }
+}
+
+/** Paths that serve the page: root, /manage and /<meeting type slug>. */
+function isPagePath(pathname: string): boolean {
+  if (pathname === "/") return true;
+  if (pathname === "/manage") return config.manage !== null;
+  return config.schedule.meetingTypes.some((t) => `/${t.slug}` === pathname);
+}
+
 const server = Bun.serve({
   port: config.port,
   async fetch(req) {
@@ -27,19 +281,24 @@ const server = Bun.serve({
 
     // API routes
     if (url.pathname === "/api/config" && req.method === "GET") {
-      const durations = config.schedule.slotDurations;
+      const slug = url.searchParams.get("type");
+      const type = findType(config, slug ?? undefined);
+      if (slug && !type) return error("Unknown meeting type", 404);
+      return json(pageConfig(type));
+    }
+
+    if (url.pathname === "/api/manage" && req.method === "GET") {
+      const booking = openToken(url.searchParams.get("t"));
+      if (!booking) return error(LINK_INVALID, 403);
+      const type = findType(config, booking.type);
       return json({
-        ownerName: config.schedule.ownerName,
-        timezone: config.schedule.timezone,
-        workingDays: config.schedule.workingDays,
-        workingHoursStart: config.schedule.workingHoursStart,
-        workingHoursEnd: config.schedule.workingHoursEnd,
-        slotDurations: durations,
-        slotStepMinutes: config.schedule.slotStepMinutes,
-        bufferMinutes: config.schedule.bufferMinutes,
-        minDuration: Math.min(...durations),
-        maxDuration: Math.max(...durations),
-        maxDaysAhead: config.schedule.maxDaysAhead,
+        booking: {
+          name: booking.name,
+          start: booking.start,
+          end: booking.end,
+          title: type?.title ?? "Meeting",
+        },
+        config: pageConfig(type),
       });
     }
 
@@ -63,11 +322,14 @@ const server = Bun.serve({
       if (daySpan < 0 || daySpan > 8) return error("Max 7-day range allowed");
 
       try {
-        const busy = await getFreeBusy(
+        let busy = await getFreeBusy(
           config,
           fromDate.toISOString(),
           toDateExcl.toISOString(),
         );
+        // A guest moving their booking may pick its own current time.
+        const own = openToken(url.searchParams.get("t"));
+        if (own) busy = subtractInterval(busy, own);
         const merged = expandAndMergeBusy(busy, config.schedule.bufferMinutes);
         return json({ from, to, busyPeriods: merged });
       } catch (e) {
@@ -76,126 +338,14 @@ const server = Bun.serve({
       }
     }
 
-    if (url.pathname === "/api/book" && req.method === "POST") {
-      let body: {
-        slot?: string;
-        duration?: number;
-        name?: string;
-        email?: string;
-        notes?: string;
-      };
-      const contentLength = parseInt(
-        req.headers.get("content-length") || "0",
-        10,
-      );
-      if (contentLength > 10_000) {
-        return error("Request body too large", 413);
-      }
-
-      try {
-        body = await req.json();
-      } catch {
-        return error("Invalid JSON body");
-      }
-
-      const slot = body.slot?.trim();
-      const name = body.name?.trim().slice(0, 200);
-      const email = body.email?.trim().slice(0, 200);
-      const notes = body.notes?.trim().slice(0, 2000);
-      const duration = body.duration;
-      if (!slot || !name || !email || !duration) {
-        return error("Missing required fields: slot, duration, name, email");
-      }
-
-      const minDuration = Math.min(...config.schedule.slotDurations);
-      const maxDuration = Math.max(...config.schedule.slotDurations);
-      if (
-        duration < minDuration ||
-        duration > maxDuration ||
-        duration % config.schedule.slotStepMinutes !== 0
-      ) {
-        return error("Invalid duration");
-      }
-
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return error("Invalid email address");
-      }
-
-      // Parse slot time
-      const slotDate = slot.slice(0, 10);
-      const dateError = validateDate(config, slotDate);
-      if (dateError) return error(dateError);
-
-      const slotStart = new Date(slot);
-      if (isNaN(slotStart.getTime())) return error("Invalid slot time");
-
-      const slotEnd = new Date(slotStart.getTime() + duration * 60_000);
-
-      // Re-check availability to prevent double-booking
-      try {
-        const timeMin = `${slotDate}T00:00:00Z`;
-        const timeMax = `${slotDate}T23:59:59Z`;
-        const busy = await getFreeBusy(config, timeMin, timeMax);
-        const merged = expandAndMergeBusy(busy, config.schedule.bufferMinutes);
-        const reqStart = slotStart.getTime();
-        const reqEnd = slotEnd.getTime();
-        const overlaps = merged.some(
-          (b) =>
-            reqStart < new Date(b.end).getTime() &&
-            reqEnd > new Date(b.start).getTime(),
-        );
-
-        if (overlaps) {
-          return error(
-            "This slot is no longer available. Please choose another time.",
-            409,
-          );
-        }
-
-        const callLink = config.jitsi
-          ? meetingLink(config.jitsi, newRoomName(), slotStart, slotEnd)
-          : undefined;
-
-        await createEvent(config, {
-          summary: `Meeting: ${name} & ${config.schedule.ownerName}`,
-          description: [
-            `Booked by ${name} (${email})`,
-            `Duration: ${duration} min`,
-            notes ? `Notes: ${notes}` : "",
-            callLink ? `\nJoin the call: ${callLink}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n"),
-          location: callLink,
-          startTime: slotStart.toISOString(),
-          endTime: slotEnd.toISOString(),
-          attendeeName: name,
-          attendeeEmail: email,
-        });
-
-        const timeDisplay = `${slot.slice(11, 16)} – ${slotEnd.toISOString().slice(11, 16)}`;
-
-        await fileOwnerNotice(config, {
-          guestName: name,
-          guestEmail: email,
-          date: slotDate,
-          timeDisplay,
-          notes,
-          callLink,
-        }).catch((e) => console.error("Owner notice failed:", e));
-
-        return json({
-          success: true,
-          message: "Booking confirmed!",
-        });
-      } catch (e) {
-        console.error("Booking error:", e);
-        return error("Failed to create booking", 500);
-      }
-    }
+    if (url.pathname === "/api/book" && req.method === "POST") return handleBook(req);
+    if (url.pathname === "/api/cancel" && req.method === "POST" && config.manage)
+      return handleCancel(req);
+    if (url.pathname === "/api/reschedule" && req.method === "POST" && config.manage)
+      return handleReschedule(req);
 
     // Static file serving
-    const filePath = url.pathname === "/" ? "/index.html" : url.pathname;
+    const filePath = isPagePath(url.pathname) ? "/index.html" : url.pathname;
     const resolved = resolve(PUBLIC_DIR, "." + filePath);
     if (!resolved.startsWith(PUBLIC_DIR)) {
       return new Response("Forbidden", { status: 403 });

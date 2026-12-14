@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { buildEvent, escapeText, foldLine, parseFreeBusy, toICalUtc } from "./ical";
+import {
+  buildEvent,
+  escapeText,
+  eventSequence,
+  foldLine,
+  parseFreeBusy,
+  toICalUtc,
+} from "./ical";
+import { parseReminderMinutes } from "./config";
 
 describe("parseFreeBusy", () => {
   test("reads Stalwart's free-busy-query response", () => {
@@ -94,4 +102,54 @@ test("buildEvent puts a call link in LOCATION and URL", () => {
   }).replace(/\r\n /g, "");
   expect(ics).toContain(`LOCATION:${link}\r\n`);
   expect(ics).toContain(`URL:${link}\r\n`);
+});
+
+const base = {
+  uid: "x@schedule.theor.net",
+  summary: "Meeting: Ada",
+  description: "",
+  start: "2026-12-15T10:00:00Z",
+  end: "2026-12-15T10:30:00Z",
+  organizer: { name: "Theo", email: "theor@theor.net" },
+  attendee: { name: "Ada", email: "ada@example.com" },
+};
+
+test("buildEvent defaults to a confirmed event with no SEQUENCE or alarms", () => {
+  const ics = buildEvent(base);
+  expect(ics).toContain("STATUS:CONFIRMED\r\n");
+  expect(ics).not.toContain("SEQUENCE");
+  expect(ics).not.toContain("VALARM");
+});
+
+test("buildEvent writes SEQUENCE and STATUS:CANCELLED", () => {
+  const ics = buildEvent({ ...base, sequence: 1234, status: "CANCELLED" });
+  expect(ics).toContain("SEQUENCE:1234\r\n");
+  expect(ics).toContain("STATUS:CANCELLED\r\n");
+  expect(ics).not.toContain("STATUS:CONFIRMED");
+});
+
+test("buildEvent writes one VALARM per reminder inside the VEVENT", () => {
+  const ics = buildEvent({ ...base, reminderMinutes: [60, 10] });
+  const alarms = ics.match(/BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:[^\r]*\r\nTRIGGER:-PT(\d+)M\r\nEND:VALARM/g);
+  expect(alarms).toHaveLength(2);
+  expect(ics).toContain("TRIGGER:-PT60M\r\n");
+  expect(ics).toContain("TRIGGER:-PT10M\r\n");
+  expect(ics.indexOf("END:VALARM")).toBeLessThan(ics.indexOf("END:VEVENT"));
+});
+
+test("eventSequence counts seconds since 2026-01-01 and only rises", () => {
+  expect(eventSequence(new Date("2026-01-01T00:00:00Z"))).toBe(0);
+  expect(eventSequence(new Date("2026-01-01T00:01:00Z"))).toBe(60);
+  const a = eventSequence(new Date("2026-12-15T10:00:00Z"));
+  expect(eventSequence(new Date("2026-12-15T10:00:01Z"))).toBe(a + 1);
+  expect(eventSequence(new Date("2090-01-01T00:00:00Z"))).toBeLessThan(2 ** 31);
+});
+
+test("parseReminderMinutes reads a comma list; empty disables", () => {
+  expect(parseReminderMinutes("60")).toEqual([60]);
+  expect(parseReminderMinutes("1440, 60,10")).toEqual([1440, 60, 10]);
+  expect(parseReminderMinutes("")).toEqual([]);
+  expect(() => parseReminderMinutes("60,soon")).toThrow();
+  expect(() => parseReminderMinutes("0")).toThrow();
+  expect(() => parseReminderMinutes("-5")).toThrow();
 });

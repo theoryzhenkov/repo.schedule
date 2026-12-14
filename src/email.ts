@@ -1,8 +1,9 @@
 import type { Config } from "./config";
 import { stalwartAuthHeader } from "./stalwart";
 
-// Files the owner's "new booking" notice straight into the Stalwart
-// account's Inbox through JMAP, unread. Sending it as mail would not work:
+// Files the owner's booking notices (new, moved, cancelled) straight into
+// the Stalwart account's Inbox through JMAP, unread. Sending them as mail
+// would not work:
 // Stalwart drops a message an account sends to itself as a duplicate of the
 // Sent copy. Guests need no email from us: Stalwart sends them a calendar
 // invitation when the booking event is stored.
@@ -76,30 +77,83 @@ function inbox(config: Config): Promise<Inbox> {
   return cachedInbox;
 }
 
-export interface BookingDetails {
+export interface OwnerNotice {
+  subject: string;
+  text: string;
+  /** The guest, so replying to the notice reaches them. */
+  guest: { name: string; email: string };
+}
+
+export interface NoticeDetails {
   guestName: string;
   guestEmail: string;
-  date: string;
-  timeDisplay: string;
   notes?: string;
   callLink?: string;
 }
 
+/** "2026-12-15 10:00–10:30 UTC" */
+export function formatWindow(start: string, end: string): string {
+  const s = new Date(start).toISOString();
+  return `${s.slice(0, 10)} ${s.slice(11, 16)}–${new Date(end).toISOString().slice(11, 16)} UTC`;
+}
+
+const guestOf = (d: NoticeDetails) => ({ name: d.guestName, email: d.guestEmail });
+const who = (d: NoticeDetails) => `${d.guestName} (${d.guestEmail})`;
+
+export function bookedNotice(
+  d: NoticeDetails & { start: string; end: string },
+): OwnerNotice {
+  return {
+    subject: `New booking: ${d.guestName}`,
+    guest: guestOf(d),
+    text: [
+      `${who(d)} booked a meeting.`,
+      "",
+      `When: ${formatWindow(d.start, d.end)}`,
+      d.notes ? `Notes: ${d.notes}` : "",
+      d.callLink ? `\nCall: ${d.callLink}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+
+export function cancelledNotice(
+  d: NoticeDetails & { start: string; end: string },
+): OwnerNotice {
+  return {
+    subject: `Cancelled: ${d.guestName}`,
+    guest: guestOf(d),
+    text: `${who(d)} cancelled the meeting on ${formatWindow(d.start, d.end)}.`,
+  };
+}
+
+export function movedNotice(
+  d: NoticeDetails & {
+    from: { start: string; end: string };
+    to: { start: string; end: string };
+  },
+): OwnerNotice {
+  return {
+    subject: `Moved: ${d.guestName}`,
+    guest: guestOf(d),
+    text: [
+      `${who(d)} moved the meeting.`,
+      "",
+      `From: ${formatWindow(d.from.start, d.from.end)}`,
+      `To: ${formatWindow(d.to.start, d.to.end)}`,
+      d.callLink ? `\nCall: ${d.callLink}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+
 export async function fileOwnerNotice(
   config: Config,
-  booking: BookingDetails,
+  notice: OwnerNotice,
 ): Promise<void> {
   const { accountId, mailboxId } = await inbox(config);
-  const text = [
-    `${booking.guestName} (${booking.guestEmail}) booked a meeting.`,
-    "",
-    `Date: ${booking.date}`,
-    `Time: ${booking.timeDisplay} UTC`,
-    booking.notes ? `Notes: ${booking.notes}` : "",
-    booking.callLink ? `\nCall: ${booking.callLink}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
 
   const [created] = await jmap(config, [
     [
@@ -112,9 +166,9 @@ export async function fileOwnerNotice(
             receivedAt: new Date().toISOString(),
             from: [{ name: config.schedule.ownerName, email: config.stalwart.senderEmail }],
             to: [{ email: config.schedule.ownerEmail }],
-            replyTo: [{ name: booking.guestName, email: booking.guestEmail }],
-            subject: `New booking: ${booking.guestName}`,
-            bodyValues: { body: { value: text } },
+            replyTo: [notice.guest],
+            subject: notice.subject,
+            bodyValues: { body: { value: notice.text } },
             textBody: [{ partId: "body", type: "text/plain" }],
           },
         },

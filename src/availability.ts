@@ -41,7 +41,54 @@ export function expandAndMergeBusy(
   }));
 }
 
-export function validateDate(config: Config, dateStr: string): string | null {
+/** Remove `own` from the busy periods, keeping what lies on either side. */
+export function subtractInterval(
+  busy: BusyPeriod[],
+  own: { start: string; end: string },
+): BusyPeriod[] {
+  const ownStart = new Date(own.start).getTime();
+  const ownEnd = new Date(own.end).getTime();
+  return busy.flatMap((b) => {
+    const start = new Date(b.start).getTime();
+    const end = new Date(b.end).getTime();
+    if (end <= ownStart || start >= ownEnd) return [b];
+    const rest: BusyPeriod[] = [];
+    if (start < ownStart)
+      rest.push({ start: b.start, end: new Date(ownStart).toISOString() });
+    if (end > ownEnd)
+      rest.push({ start: new Date(ownEnd).toISOString(), end: b.end });
+    return rest;
+  });
+}
+
+/**
+ * Whether [start, end) is clear of the busy periods, each widened by the
+ * buffer. `ignore` is a booking's own interval when it is being moved.
+ */
+export function isSlotFree(
+  busy: BusyPeriod[],
+  bufferMinutes: number,
+  start: Date,
+  end: Date,
+  ignore?: { start: string; end: string },
+): boolean {
+  const merged = expandAndMergeBusy(
+    ignore ? subtractInterval(busy, ignore) : busy,
+    bufferMinutes,
+  );
+  return !merged.some(
+    (b) =>
+      start.getTime() < new Date(b.end).getTime() &&
+      end.getTime() > new Date(b.start).getTime(),
+  );
+}
+
+export function validateDate(
+  config: Config,
+  dateStr: string,
+  workingDays = config.schedule.workingDays,
+  now = new Date(),
+): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     return "Invalid date format. Use YYYY-MM-DD.";
   }
@@ -51,7 +98,7 @@ export function validateDate(config: Config, dateStr: string): string | null {
     return "Invalid date.";
   }
 
-  const today = new Date();
+  const today = new Date(now);
   today.setUTCHours(0, 0, 0, 0);
   if (date < today) {
     return "Cannot book in the past.";
@@ -63,7 +110,7 @@ export function validateDate(config: Config, dateStr: string): string | null {
     return `Cannot book more than ${config.schedule.maxDaysAhead} days ahead.`;
   }
 
-  if (!config.schedule.workingDays.includes(date.getUTCDay())) {
+  if (!workingDays.includes(date.getUTCDay())) {
     return "Not a working day.";
   }
 
