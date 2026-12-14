@@ -5,7 +5,9 @@ import {
   parseFreeBusy,
   toICalUtc,
   type BookingEvent,
+  parseEventState,
   type BusyPeriod,
+  type EventState,
 } from "./ical";
 
 export type { BusyPeriod };
@@ -58,6 +60,18 @@ export class EventGoneError extends Error {
   constructor() {
     super("Event no longer exists");
   }
+}
+
+/** The stored event's current state; throws EventGoneError on 404. */
+export async function getEvent(config: Config, id: string): Promise<EventState> {
+  const res = await fetch(new URL(`${id}.ics`, config.stalwart.calendarUrl), {
+    headers: { Authorization: stalwartAuthHeader(config) },
+  });
+  if (res.status === 404) throw new EventGoneError();
+  if (!res.ok) {
+    throw new Error(`Get event failed: ${res.status} ${await res.text()}`);
+  }
+  return parseEventState(await res.text());
 }
 
 /**

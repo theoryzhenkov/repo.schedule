@@ -1,5 +1,5 @@
 import { loadConfig } from "./config";
-import { getFreeBusy, putEvent, EventGoneError } from "./calendar";
+import { getEvent, getFreeBusy, putEvent, EventGoneError } from "./calendar";
 import { expandAndMergeBusy, isSlotFree, subtractInterval } from "./availability";
 import {
   bookedNotice,
@@ -14,9 +14,12 @@ import {
   durationRange,
   findType,
   manageUrl,
+  minutesBetween,
+  nextSequence,
   rulesFor,
   validateDuration,
   validateWindow,
+  withCurrentTimes,
 } from "./booking";
 import { signBookingToken, verifyBookingToken, type Booking } from "./token";
 import type { MeetingType } from "./meeting-types";
@@ -39,6 +42,7 @@ function error(message: string, status = 400): Response {
 
 const LINK_INVALID = "This link is invalid or has expired.";
 const BOOKING_GONE = "This booking no longer exists.";
+const BOOKING_CANCELLED = "This booking was cancelled and cannot be rescheduled.";
 
 /** Parsed JSON object body, or the error response to send instead. */
 async function readBody(req: Request): Promise<Record<string, any> | Response> {
@@ -183,52 +187,65 @@ async function handleBook(req: Request): Promise<Response> {
 async function handleCancel(req: Request): Promise<Response> {
   const body = await readBody(req);
   if (body instanceof Response) return body;
-  const booking = openToken(body.token);
-  if (!booking) return error(LINK_INVALID, 403);
+  const link = openToken(body.token);
+  if (!link) return error(LINK_INVALID, 403);
 
   try {
+    const state = await getEvent(config, link.id);
+    if (state.status === "CANCELLED")
+      return json({ success: true, message: "Booking cancelled." });
+
+    const booking = withCurrentTimes(link, state);
     await putEvent(
       config,
       booking.id,
-      bookingEvent(config, booking, { cancelled: true }),
+      bookingEvent(config, booking, {
+        cancelled: true,
+        sequence: nextSequence(state.sequence),
+      }),
       "update",
     );
+
+    await fileNotice(
+      cancelledNotice({
+        guestName: booking.name,
+        guestEmail: booking.email,
+        start: booking.start,
+        end: booking.end,
+      }),
+    );
+    return json({ success: true, message: "Booking cancelled." });
   } catch (e) {
     if (e instanceof EventGoneError) return error(BOOKING_GONE, 410);
     console.error("Cancel error:", e);
     return error("Failed to cancel booking", 500);
   }
-
-  await fileNotice(
-    cancelledNotice({
-      guestName: booking.name,
-      guestEmail: booking.email,
-      start: booking.start,
-      end: booking.end,
-    }),
-  );
-  return json({ success: true, message: "Booking cancelled." });
 }
 
 async function handleReschedule(req: Request): Promise<Response> {
   const body = await readBody(req);
   if (body instanceof Response) return body;
-  const booking = openToken(body.token);
-  if (!booking) return error(LINK_INVALID, 403);
+  const link = openToken(body.token);
+  if (!link) return error(LINK_INVALID, 403);
   if (typeof body.slot !== "string") return error("Missing required field: slot");
 
-  // Same meeting type and duration. A type dropped from the config since
-  // the booking was made falls back to the global days and hours.
-  const type = findType(config, booking.type);
-  const duration =
-    (new Date(booking.end).getTime() - new Date(booking.start).getTime()) / 60_000;
-  const slotStart = new Date(body.slot.trim());
-  const slotEnd = new Date(slotStart.getTime() + duration * 60_000);
-  const windowError = validateWindow(config, rulesFor(config, type), slotStart, slotEnd);
-  if (windowError) return error(windowError);
-
   try {
-    const own = { start: booking.start, end: booking.end };
+    const state = await getEvent(config, link.id);
+    if (state.status === "CANCELLED") return error(BOOKING_CANCELLED, 409);
+
+    // The calendar is the truth: the owner may have moved or resized the
+    // event since the link was made. A meeting type dropped from the config
+    // falls back to the global days and hours.
+    const current = withCurrentTimes(link, state);
+    const type = findType(config, current.type);
+    const slotStart = new Date(body.slot.trim());
+    const slotEnd = new Date(
+      slotStart.getTime() + minutesBetween(current.start, current.end) * 60_000,
+    );
+    const windowError = validateWindow(config, rulesFor(config, type), slotStart, slotEnd);
+    if (windowError) return error(windowError);
+
+    const own = { start: current.start, end: current.end };
     if (!(await slotIsFree(slotStart, slotEnd, own))) {
       return error(
         "This slot is no longer available. Please choose another time.",
@@ -237,12 +254,17 @@ async function handleReschedule(req: Request): Promise<Response> {
     }
 
     const moved: Booking = {
-      ...booking,
+      ...current,
       start: slotStart.toISOString(),
       end: slotEnd.toISOString(),
     };
     const links = linksFor(moved);
-    await putEvent(config, moved.id, bookingEvent(config, moved, links), "update");
+    await putEvent(
+      config,
+      moved.id,
+      bookingEvent(config, moved, { ...links, sequence: nextSequence(state.sequence) }),
+      "update",
+    );
 
     await fileNotice(
       movedNotice({
@@ -288,18 +310,26 @@ const server = Bun.serve({
     }
 
     if (url.pathname === "/api/manage" && req.method === "GET") {
-      const booking = openToken(url.searchParams.get("t"));
-      if (!booking) return error(LINK_INVALID, 403);
-      const type = findType(config, booking.type);
-      return json({
-        booking: {
-          name: booking.name,
-          start: booking.start,
-          end: booking.end,
-          title: type?.title ?? "Meeting",
-        },
-        config: pageConfig(type),
-      });
+      const link = openToken(url.searchParams.get("t"));
+      if (!link) return error(LINK_INVALID, 403);
+      try {
+        const state = await getEvent(config, link.id);
+        const type = findType(config, link.type);
+        return json({
+          booking: {
+            name: link.name,
+            start: state.start,
+            end: state.end,
+            title: type?.title ?? "Meeting",
+            cancelled: state.status === "CANCELLED",
+          },
+          config: pageConfig(type),
+        });
+      } catch (e) {
+        if (e instanceof EventGoneError) return error(BOOKING_GONE, 410);
+        console.error("Manage error:", e);
+        return error("Failed to load booking", 500);
+      }
     }
 
     if (url.pathname === "/api/busy" && req.method === "GET") {
@@ -328,8 +358,12 @@ const server = Bun.serve({
           toDateExcl.toISOString(),
         );
         // A guest moving their booking may pick its own current time.
-        const own = openToken(url.searchParams.get("t"));
-        if (own) busy = subtractInterval(busy, own);
+        const link = openToken(url.searchParams.get("t"));
+        if (link) {
+          const state = await getEvent(config, link.id).catch(() => null);
+          if (state && state.status !== "CANCELLED")
+            busy = subtractInterval(busy, state);
+        }
         const merged = expandAndMergeBusy(busy, config.schedule.bufferMinutes);
         return json({ from, to, busyPeriods: merged });
       } catch (e) {

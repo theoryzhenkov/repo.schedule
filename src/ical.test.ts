@@ -4,6 +4,7 @@ import {
   escapeText,
   eventSequence,
   foldLine,
+  parseEventState,
   parseFreeBusy,
   toICalUtc,
 } from "./ical";
@@ -152,4 +153,64 @@ test("parseReminderMinutes reads a comma list; empty disables", () => {
   expect(() => parseReminderMinutes("60,soon")).toThrow();
   expect(() => parseReminderMinutes("0")).toThrow();
   expect(() => parseReminderMinutes("-5")).toThrow();
+});
+
+describe("parseEventState", () => {
+  const event = (lines: string[]) =>
+    ["BEGIN:VCALENDAR", "BEGIN:VEVENT", ...lines, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+
+  test("reads what buildEvent wrote", () => {
+    const ics = buildEvent({
+      ...base,
+      sequence: 77,
+      status: "CANCELLED",
+      reminderMinutes: [60],
+    });
+    expect(parseEventState(ics)).toEqual({
+      start: "2026-12-15T10:00:00.000Z",
+      end: "2026-12-15T10:30:00.000Z",
+      status: "CANCELLED",
+      sequence: 77,
+    });
+  });
+
+  test("defaults status to CONFIRMED and sequence to 0", () => {
+    const s = parseEventState(event(["DTSTART:20261215T100000Z", "DTEND:20261215T110000Z"]));
+    expect(s.status).toBe("CONFIRMED");
+    expect(s.sequence).toBe(0);
+  });
+
+  test("derives the end from DURATION and unfolds long lines", () => {
+    const s = parseEventState(
+      event(["DTSTART:20261215T1000", " 00Z", "DURATION:PT45M", "SEQUENCE:3"]),
+    );
+    expect(s.end).toBe("2026-12-15T10:45:00.000Z");
+    expect(s.sequence).toBe(3);
+  });
+
+  test("ignores properties of nested components", () => {
+    const s = parseEventState(
+      event([
+        "DTSTART:20261215T100000Z",
+        "DTEND:20261215T103000Z",
+        "BEGIN:VALARM",
+        "TRIGGER:-PT10M",
+        "STATUS:CANCELLED",
+        "SEQUENCE:99",
+        "END:VALARM",
+      ]),
+    );
+    expect(s.status).toBe("CONFIRMED");
+    expect(s.sequence).toBe(0);
+  });
+
+  test("fails loudly on non-UTC or malformed times", () => {
+    expect(() =>
+      parseEventState(event(["DTSTART;TZID=Europe/Berlin:20261215T110000", "DTEND;TZID=Europe/Berlin:20261215T113000"])),
+    ).toThrow(/not plain UTC/);
+    expect(() => parseEventState(event(["DTSTART:20261215T100000", "DTEND:20261215T103000Z"]))).toThrow();
+    expect(() => parseEventState(event(["DTSTART;VALUE=DATE:20261215", "DTEND;VALUE=DATE:20261216"]))).toThrow();
+    expect(() => parseEventState(event(["DTSTART:20261215T100000Z"]))).toThrow(/DTEND/);
+    expect(() => parseEventState("BEGIN:VCALENDAR\r\nEND:VCALENDAR")).toThrow(/VEVENT/);
+  });
 });

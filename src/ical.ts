@@ -56,6 +56,68 @@ export function parseFreeBusy(ics: string): BusyPeriod[] {
   return busy;
 }
 
+export interface EventState {
+  start: string; // ISO 8601
+  end: string; // ISO 8601
+  status: string; // CONFIRMED, CANCELLED, TENTATIVE; CONFIRMED if absent
+  /** SEQUENCE; 0 if absent. */
+  sequence: number;
+}
+
+/**
+ * Current time, status and SEQUENCE of the first VEVENT in a stored event.
+ * Only UTC date-times are understood: if a calendar client rewrote DTSTART
+ * with a TZID, as a floating time or as a date, this throws rather than
+ * guess an instant.
+ */
+export function parseEventState(ics: string): EventState {
+  const props = new Map<string, { params: string; value: string }>();
+  let inEvent = false;
+  let depth = 0; // nested components such as VALARM
+  for (const line of unfold(ics)) {
+    if (/^BEGIN:VEVENT$/i.test(line)) {
+      if (props.size) break;
+      inEvent = true;
+    } else if (!inEvent) {
+      continue;
+    } else if (/^END:VEVENT$/i.test(line)) {
+      break;
+    } else if (/^BEGIN:/i.test(line)) {
+      depth++;
+    } else if (/^END:/i.test(line)) {
+      depth--;
+    } else if (depth === 0) {
+      const m = /^([A-Za-z-]+)((?:;[^:]*)?):(.*)$/.exec(line);
+      if (m) props.set(m[1].toUpperCase(), { params: m[2], value: m[3] });
+    }
+  }
+  if (!inEvent) throw new Error("No VEVENT in stored event");
+
+  const utc = (name: string): string | undefined => {
+    const p = props.get(name);
+    if (!p) return undefined;
+    if (p.params || !p.value.endsWith("Z"))
+      throw new Error(`Unsupported ${name} (not plain UTC): ${p.params}:${p.value}`);
+    return fromICalUtc(p.value);
+  };
+
+  const start = utc("DTSTART");
+  if (!start) throw new Error("Stored event has no DTSTART");
+  let end = utc("DTEND");
+  const duration = props.get("DURATION");
+  if (!end && duration)
+    end = new Date(new Date(start).getTime() + durationMs(duration.value)).toISOString();
+  if (!end) throw new Error("Stored event has no DTEND or DURATION");
+
+  const sequence = parseInt(props.get("SEQUENCE")?.value ?? "0", 10);
+  return {
+    start,
+    end,
+    status: props.get("STATUS")?.value.trim().toUpperCase() ?? "CONFIRMED",
+    sequence: isNaN(sequence) ? 0 : sequence,
+  };
+}
+
 /** Escape a TEXT value (RFC 5545 §3.3.11). */
 export function escapeText(value: string): string {
   return value

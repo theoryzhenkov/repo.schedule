@@ -6,11 +6,15 @@ import {
   bookingSummary,
   durationRange,
   manageUrl,
+  minutesBetween,
+  nextSequence,
   rulesFor,
   validateDuration,
   validateWindow,
+  withCurrentTimes,
 } from "./booking";
-import { buildEvent } from "./ical";
+import { buildEvent, eventSequence } from "./ical";
+import { isSlotFree } from "./availability";
 import type { Booking } from "./token";
 
 const intro = { slug: "intro", title: "Intro call", duration: 30 };
@@ -164,5 +168,41 @@ describe("booking event", () => {
     expect(ics).toContain("UID:7c1f@schedule.theor.net\r\n");
     expect(ics).toContain("STATUS:CANCELLED\r\n");
     expect(ics).not.toContain("VALARM");
+  });
+});
+
+describe("updates against the stored event", () => {
+  const stored = {
+    start: "2026-12-15T10:00:00.000Z",
+    end: "2026-12-15T11:00:00.000Z",
+    status: "CONFIRMED",
+    sequence: 4,
+  };
+
+  test("nextSequence is above both the stored value and the clock-derived one", () => {
+    const t = new Date("2026-12-15T09:00:00Z");
+    expect(nextSequence(4, t)).toBe(eventSequence(t));
+    expect(nextSequence(eventSequence(t) + 50, t)).toBe(eventSequence(t) + 51);
+  });
+
+  test("withCurrentTimes takes the server's times and keeps the rest", () => {
+    const current = withCurrentTimes(booking, stored);
+    expect(current).toEqual({ ...booking, start: stored.start, end: stored.end });
+    expect(minutesBetween(current.start, current.end)).toBe(60); // owner stretched it
+  });
+
+  test("an explicit sequence is written to the event", () => {
+    expect(bookingEvent(config, booking, { sequence: 9 }).sequence).toBe(9);
+  });
+
+  test("moving a 1-hour call 30 min later works against its current interval", () => {
+    const busy = [{ start: stored.start, end: stored.end }];
+    const start = new Date("2026-12-15T10:30:00Z");
+    const end = new Date("2026-12-15T11:30:00Z");
+    expect(isSlotFree(busy, 15, start, end)).toBe(false);
+    expect(isSlotFree(busy, 15, start, end, stored)).toBe(true);
+    // The link's old time no longer matches what is booked: it frees nothing.
+    const old = { start: "2026-12-15T08:00:00.000Z", end: "2026-12-15T09:00:00.000Z" };
+    expect(isSlotFree(busy, 15, start, end, old)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import type { Config } from "./config";
 import type { MeetingType } from "./meeting-types";
-import type { BookingEvent } from "./ical";
+import type { BookingEvent, EventState } from "./ical";
 import { eventSequence } from "./ical";
 import { validateDate } from "./availability";
 import type { Booking } from "./token";
@@ -95,7 +95,7 @@ export function bookingDescription(
   booking: Booking,
   links: { callLink?: string; manageUrl?: string } = {},
 ): string {
-  const minutes = (new Date(booking.end).getTime() - new Date(booking.start).getTime()) / 60_000;
+  const minutes = minutesBetween(booking.start, booking.end);
   const details = [
     `Booked by ${booking.name} (${booking.email})`,
     `Duration: ${minutes} min`,
@@ -115,11 +115,32 @@ export function manageUrl(
   return `${manage.publicUrl}/manage?t=${token}`;
 }
 
-/** The calendar event for a booking; sequence is raised on every call. */
+/** SEQUENCE for an update: above the stored one, and above any earlier clock-derived one. */
+export function nextSequence(current: number, now = new Date()): number {
+  return Math.max(current + 1, eventSequence(now));
+}
+
+/** The booking with the times the calendar holds now, not the ones in its link. */
+export function withCurrentTimes(booking: Booking, state: EventState): Booking {
+  return { ...booking, start: state.start, end: state.end };
+}
+
+/** Minutes between two ISO times. */
+export function minutesBetween(start: string, end: string): number {
+  return (new Date(end).getTime() - new Date(start).getTime()) / 60_000;
+}
+
+/** The calendar event for a booking. */
 export function bookingEvent(
   config: Config,
   booking: Booking,
-  opts: { callLink?: string; manageUrl?: string; cancelled?: boolean; now?: Date } = {},
+  opts: {
+    callLink?: string;
+    manageUrl?: string;
+    cancelled?: boolean;
+    sequence?: number;
+    now?: Date;
+  } = {},
 ): BookingEvent {
   const cancelled = opts.cancelled ?? false;
   return {
@@ -134,7 +155,7 @@ export function bookingEvent(
     },
     attendee: { name: booking.name, email: booking.email },
     location: opts.callLink,
-    sequence: eventSequence(opts.now),
+    sequence: opts.sequence ?? eventSequence(opts.now),
     status: cancelled ? "CANCELLED" : "CONFIRMED",
     reminderMinutes: cancelled ? [] : config.schedule.reminderMinutes,
   };

@@ -675,6 +675,15 @@
           }
           state.config = data.config;
           state.booking = data.booking;
+          if (state.booking.cancelled) {
+            document.getElementById("owner-name").textContent =
+              "Manage your booking";
+            document.getElementById("subtitle").textContent = "";
+            showMessage(
+              document.createTextNode("This booking has been cancelled."),
+            );
+            return;
+          }
           document.getElementById("owner-name").textContent =
             "Manage your booking";
           document.getElementById("subtitle").textContent =
