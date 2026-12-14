@@ -97,6 +97,8 @@ export interface BookingEvent {
   end: string; // ISO 8601
   organizer: { name: string; email: string };
   attendee: { name: string; email: string };
+  /** Call link, shown as the location and as a clickable URL. */
+  location?: string;
 }
 
 /**
@@ -116,6 +118,9 @@ export function buildEvent(event: BookingEvent, now = new Date()): string {
     `DTEND:${toICalUtc(event.end)}`,
     `SUMMARY:${escapeText(event.summary)}`,
     `DESCRIPTION:${escapeText(event.description)}`,
+    ...(event.location
+      ? [`LOCATION:${escapeText(event.location)}`, `URL:${event.location}`]
+      : []),
     `ORGANIZER;CN=${paramValue(event.organizer.name)}:mailto:${event.organizer.email}`,
     `ATTENDEE;CN=${paramValue(event.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${event.attendee.email}`,
     "STATUS:CONFIRMED",

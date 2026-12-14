@@ -1,3 +1,5 @@
+import type { JitsiConfig } from "./jitsi";
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required env var: ${name}`);
@@ -43,6 +45,8 @@ export interface Config {
     bufferMinutes: number;
     maxDaysAhead: number;
   };
+  /** Self-hosted Jitsi for call links; bookings get none without it. */
+  jitsi: JitsiConfig | null;
   port: number;
 }
 
@@ -110,6 +114,14 @@ export function loadConfig(): Config {
       bufferMinutes: buffer,
       maxDaysAhead: maxDays,
     },
+    jitsi:
+      process.env.JITSI_URL && process.env.JITSI_JWT_SECRET
+        ? {
+            url: required("JITSI_URL"),
+            appId: required("JITSI_APP_ID"),
+            secret: required("JITSI_JWT_SECRET"),
+          }
+        : null,
     port,
   };
 }

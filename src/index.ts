@@ -2,6 +2,7 @@ import { loadConfig } from "./config";
 import { getFreeBusy, createEvent } from "./calendar";
 import { validateDate, expandAndMergeBusy } from "./availability";
 import { fileOwnerNotice } from "./email";
+import { meetingLink, newRoomName } from "./jitsi";
 import { resolve } from "path";
 
 const config = loadConfig();
@@ -151,15 +152,21 @@ const server = Bun.serve({
           );
         }
 
+        const callLink = config.jitsi
+          ? meetingLink(config.jitsi, newRoomName(), slotStart, slotEnd)
+          : undefined;
+
         await createEvent(config, {
           summary: `Meeting: ${name} & ${config.schedule.ownerName}`,
           description: [
             `Booked by ${name} (${email})`,
             `Duration: ${duration} min`,
             notes ? `Notes: ${notes}` : "",
+            callLink ? `\nJoin the call: ${callLink}` : "",
           ]
             .filter(Boolean)
             .join("\n"),
+          location: callLink,
           startTime: slotStart.toISOString(),
           endTime: slotEnd.toISOString(),
           attendeeName: name,
@@ -174,6 +181,7 @@ const server = Bun.serve({
           date: slotDate,
           timeDisplay,
           notes,
+          callLink,
         }).catch((e) => console.error("Owner notice failed:", e));
 
         return json({

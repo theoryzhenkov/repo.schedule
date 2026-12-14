@@ -54,6 +54,7 @@ export interface CreateEventParams {
   endTime: string;
   attendeeName: string;
   attendeeEmail: string;
+  location?: string;
 }
 
 /**
@@ -77,6 +78,7 @@ export async function createEvent(
       email: config.stalwart.senderEmail,
     },
     attendee: { name: params.attendeeName, email: params.attendeeEmail },
+    location: params.location,
   });
 
   const url = new URL(`${id}.ics`, config.stalwart.calendarUrl);

@@ -82,6 +82,7 @@ export interface BookingDetails {
   date: string;
   timeDisplay: string;
   notes?: string;
+  callLink?: string;
 }
 
 export async function fileOwnerNotice(
@@ -95,6 +96,7 @@ export async function fileOwnerNotice(
     `Date: ${booking.date}`,
     `Time: ${booking.timeDisplay} UTC`,
     booking.notes ? `Notes: ${booking.notes}` : "",
+    booking.callLink ? `\nCall: ${booking.callLink}` : "",
   ]
     .filter(Boolean)
     .join("\n");

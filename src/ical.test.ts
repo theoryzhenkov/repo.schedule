@@ -79,3 +79,19 @@ test("buildEvent produces an invitable event", () => {
   );
   expect(ics).not.toContain("METHOD:");
 });
+
+test("buildEvent puts a call link in LOCATION and URL", () => {
+  const link = "https://meet.example.com/abc?jwt=a.b-c_d.e";
+  const ics = buildEvent({
+    uid: "x@schedule.theor.net",
+    summary: "Meeting",
+    description: "",
+    start: "2026-12-15T10:00:00Z",
+    end: "2026-12-15T10:30:00Z",
+    organizer: { name: "Theo", email: "theor@theor.net" },
+    attendee: { name: "Ada", email: "ada@example.com" },
+    location: link,
+  }).replace(/\r\n /g, "");
+  expect(ics).toContain(`LOCATION:${link}\r\n`);
+  expect(ics).toContain(`URL:${link}\r\n`);
+});
