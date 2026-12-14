@@ -56,6 +56,76 @@ export function parseFreeBusy(ics: string): BusyPeriod[] {
   return busy;
 }
 
+function validZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * An IANA zone from a TZID: the value itself, or its trailing Area/City
+ * after a vendor prefix such as "/mozilla.org/20070129_1/Europe/Berlin".
+ * Null for anything else, e.g. Outlook's "W. Europe Standard Time".
+ */
+export function ianaZone(tzid: string): string | null {
+  const name = tzid.replace(/^"|"$/g, "");
+  if (validZone(name)) return name;
+  const parts = name.split("/").filter(Boolean);
+  for (let n = parts.length - 1; n >= 2; n--) {
+    const candidate = parts.slice(-n).join("/");
+    if (validZone(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Offset of `tz` from UTC in ms at the instant `t`. */
+function zoneOffsetMs(tz: string, t: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(new Date(t));
+  const get = (type: string) => +parts.find((p) => p.type === type)!.value;
+  const local = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+  return local - Math.floor(t / 1000) * 1000;
+}
+
+/**
+ * 20261231T110000 in an IANA zone -> ISO instant. A repeated local time
+ * (clocks going back) resolves to its first occurrence; a skipped one
+ * (clocks going forward) uses the offset from before the change, as
+ * RFC 5545 prescribes.
+ */
+export function zonedToUtc(local: string, tz: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(local);
+  if (!m) throw new Error(`Unsupported iCalendar date-time: ${local}`);
+  const [, y, mo, d, h, mi, sec] = m;
+  const guess = Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec);
+  const DAY = 86_400_000;
+  const before = zoneOffsetMs(tz, guess - DAY);
+  const after = zoneOffsetMs(tz, guess + DAY);
+  const valid = [before, after]
+    .map((off) => guess - off)
+    .filter((t, i, all) => zoneOffsetMs(tz, t) === guess - t && all.indexOf(t) === i);
+  const t = valid.length ? Math.min(...valid) : guess - before;
+  return new Date(t).toISOString();
+}
+
 export interface EventState {
   start: string; // ISO 8601
   end: string; // ISO 8601
@@ -66,9 +136,9 @@ export interface EventState {
 
 /**
  * Current time, status and SEQUENCE of the first VEVENT in a stored event.
- * Only UTC date-times are understood: if a calendar client rewrote DTSTART
- * with a TZID, as a floating time or as a date, this throws rather than
- * guess an instant.
+ * Understands UTC date-times and local times with an IANA TZID (embedded
+ * VTIMEZONEs are ignored). Floating times, dates and unknown zones throw
+ * rather than guess an instant.
  */
 export function parseEventState(ics: string): EventState {
   const props = new Map<string, { params: string; value: string }>();
@@ -96,9 +166,13 @@ export function parseEventState(ics: string): EventState {
   const utc = (name: string): string | undefined => {
     const p = props.get(name);
     if (!p) return undefined;
-    if (p.params || !p.value.endsWith("Z"))
-      throw new Error(`Unsupported ${name} (not plain UTC): ${p.params}:${p.value}`);
-    return fromICalUtc(p.value);
+    if (p.value.endsWith("Z"))
+      return fromICalUtc(p.value);
+    const tzid = /;TZID=([^;:]+|"[^"]*")/i.exec(p.params)?.[1];
+    const zone = tzid ? ianaZone(tzid) : null;
+    if (!zone)
+      throw new Error(`Unsupported ${name} (no UTC or IANA zone): ${p.params}:${p.value}`);
+    return zonedToUtc(p.value, zone);
   };
 
   const start = utc("DTSTART");

@@ -4,9 +4,11 @@ import {
   escapeText,
   eventSequence,
   foldLine,
+  ianaZone,
   parseEventState,
   parseFreeBusy,
   toICalUtc,
+  zonedToUtc,
 } from "./ical";
 import { parseReminderMinutes } from "./config";
 
@@ -204,13 +206,78 @@ describe("parseEventState", () => {
     expect(s.sequence).toBe(0);
   });
 
-  test("fails loudly on non-UTC or malformed times", () => {
+  test("converts Berlin winter and summer local times, ignoring the VTIMEZONE", () => {
+    const winter = parseEventState(
+      [
+        "BEGIN:VCALENDAR",
+        "BEGIN:VTIMEZONE",
+        "TZID:Europe/Berlin",
+        "BEGIN:STANDARD",
+        "DTSTART:19701025T030000",
+        "TZOFFSETFROM:+0200",
+        "TZOFFSETTO:+0100",
+        "END:STANDARD",
+        "END:VTIMEZONE",
+        "BEGIN:VEVENT",
+        "DTSTART;TZID=Europe/Berlin:20261231T110000",
+        "DTEND;TZID=Europe/Berlin:20261231T113000",
+        "SEQUENCE:5",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n"),
+    );
+    expect(winter.start).toBe("2026-12-31T10:00:00.000Z");
+    expect(winter.end).toBe("2026-12-31T10:30:00.000Z");
+    expect(winter.sequence).toBe(5);
+
+    const summer = parseEventState(
+      event(["DTSTART;TZID=Europe/Berlin:20260715T110000", "DTEND;TZID=Europe/Berlin:20260715T113000"]),
+    );
+    expect(summer.start).toBe("2026-07-15T09:00:00.000Z");
+  });
+
+  test("accepts a prefixed TZID and a quoted one", () => {
+    const s = parseEventState(
+      event([
+        "DTSTART;TZID=/mozilla.org/20070129_1/Europe/Berlin:20260715T110000",
+        'DTEND;TZID="Europe/Berlin":20260715T113000',
+      ]),
+    );
+    expect(s.start).toBe("2026-07-15T09:00:00.000Z");
+    expect(s.end).toBe("2026-07-15T09:30:00.000Z");
+  });
+
+  test("fails loudly on unknown zones and malformed times", () => {
     expect(() =>
-      parseEventState(event(["DTSTART;TZID=Europe/Berlin:20261215T110000", "DTEND;TZID=Europe/Berlin:20261215T113000"])),
-    ).toThrow(/not plain UTC/);
+      parseEventState(event(["DTSTART;TZID=W. Europe Standard Time:20261215T110000", "DTEND;TZID=W. Europe Standard Time:20261215T113000"])),
+    ).toThrow(/IANA/);
     expect(() => parseEventState(event(["DTSTART:20261215T100000", "DTEND:20261215T103000Z"]))).toThrow();
     expect(() => parseEventState(event(["DTSTART;VALUE=DATE:20261215", "DTEND;VALUE=DATE:20261216"]))).toThrow();
     expect(() => parseEventState(event(["DTSTART:20261215T100000Z"]))).toThrow(/DTEND/);
     expect(() => parseEventState("BEGIN:VCALENDAR\r\nEND:VCALENDAR")).toThrow(/VEVENT/);
+  });
+});
+
+describe("zonedToUtc", () => {
+  test("handles the DST gap and overlap sensibly", () => {
+    // 2026-03-29 02:30 does not exist in Berlin: uses the pre-change +01:00
+    expect(zonedToUtc("20260329T023000", "Europe/Berlin")).toBe("2026-03-29T01:30:00.000Z");
+    // 2026-10-25 02:30 happens twice: first (summer, +02:00) occurrence
+    expect(zonedToUtc("20261025T023000", "Europe/Berlin")).toBe("2026-10-25T00:30:00.000Z");
+    expect(zonedToUtc("20261025T031500", "Europe/Berlin")).toBe("2026-10-25T02:15:00.000Z");
+  });
+
+  test("works west of UTC and for UTC itself", () => {
+    expect(zonedToUtc("20261231T110000", "America/New_York")).toBe("2026-12-31T16:00:00.000Z");
+    expect(zonedToUtc("20261231T110000", "UTC")).toBe("2026-12-31T11:00:00.000Z");
+  });
+
+  test("ianaZone strips prefixes and rejects non-IANA names", () => {
+    expect(ianaZone("Europe/Berlin")).toBe("Europe/Berlin");
+    expect(ianaZone("/mozilla.org/20070129_1/America/Argentina/Buenos_Aires")).toBe(
+      "America/Argentina/Buenos_Aires",
+    );
+    expect(ianaZone("W. Europe Standard Time")).toBeNull();
+    expect(ianaZone("/foo/Nowhere/Land")).toBeNull();
   });
 });
