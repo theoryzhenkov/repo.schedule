@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Schedule · Theo Ryzhenkov</title>
+<link rel="stylesheet" href="../shared/ground.css" />
+<style>
+  body { min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; }
+  .top { display: flex; align-items: center; gap: 12px; padding: 28px 72px 0; position: relative; z-index: 2; }
+  .top img { width: 28px; height: 28px; }
+  .top .mono { font-size: 12px; color: var(--ink-2); }
+  main { flex: 1; position: relative; }
+  .foot { display: flex; justify-content: space-between; padding: 22px 72px 26px; position: relative; z-index: 2; }
+  .back { font-size: 11px; color: var(--ink-3); }
+
+  /* Tape: a ruler of days. Tick height = open hours that day. */
+  .tape { position: relative; height: 104px; overflow: hidden; }
+  .tape .strip { position: absolute; left: 50%; bottom: 0; height: 100%; display: flex; align-items: flex-end; }
+  .tape .d { width: 46px; flex: 0 0 46px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; cursor: pointer; padding-bottom: 6px; }
+  .tape .d b { font-weight: 500; font-size: 16px; }
+  .tape .d i { width: 2px; background: var(--ink-3); display: block; }
+  .tape .d.open i { background: var(--accent-hi); }
+  .tape .d small { font: 10px var(--mono); color: var(--ink-3); -webkit-font-smoothing: none; text-transform: uppercase; }
+  .tape .d.off { cursor: default; } .tape .d.off b { color: var(--ink-4); font-weight: 400; font-size: 13px; }
+  .tape .d.open:hover b, .tape .d:focus-visible b { color: var(--accent-hi); }
+  .tape .d.pick b { color: var(--accent-hi); }
+  .tape .base { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--rule); }
+  .tape .notch { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--accent-hi); }
+  .tape .notch::before { content: ""; position: absolute; top: 0; left: -6px; border: 6px solid transparent; border-top-color: var(--accent-hi); }
+  .tape .mon { position: absolute; top: 6px; font: 10px var(--mono); color: var(--ink-3); -webkit-font-smoothing: none; }
+
+  /* Dial */
+  .dial { position: relative; }
+  .dial svg { display: block; overflow: visible; touch-action: none; user-select: none; }
+  .dial svg:focus { outline: none; }
+  .dial svg:focus-visible .rim { stroke: var(--accent-hi); }
+  .num { font: 13px var(--mono); fill: var(--ink-3); -webkit-font-smoothing: none; }
+  .num.on { fill: var(--ink); }
+  /* Commit: a disc at the dial's centre. Rest = solid green; hover = detent ring appears and the label steps. */
+  .disc { position: absolute; left: 50%; top: 50%; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; background: var(--accent); color: #eee9dc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; }
+  .disc .l { font: 14px var(--mono); text-transform: uppercase; letter-spacing: .08em; -webkit-font-smoothing: none; }
+  .disc .s { font-size: 13px; opacity: .8; }
+  .disc::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; background: repeating-conic-gradient(var(--accent-hi) 0 1.2deg, transparent 1.2deg 7.5deg); -webkit-mask: radial-gradient(circle, transparent 79px, #000 80px); mask: radial-gradient(circle, transparent 79px, #000 80px); opacity: 0; transition: opacity 60ms, transform 160ms steps(2); }
+  .disc:hover::after, .disc:focus-visible::after { opacity: 1; transform: rotate(15deg); }
+  .disc:active { background: #154f27; }
+  .disc.idle { background: transparent; color: var(--ink-3); border: 1px dashed var(--ink-4); }
+  .disc.idle::after { display: none; }
+  .disc.seal { background: none; }
+  .disc.seal img { width: 150px; height: 150px; }
+
+  /* Readout with its ISO 8601 key */
+  .big { font-size: 168px; font-weight: 500; letter-spacing: -0.045em; line-height: .86; }
+  .big .u { font-size: 40px; letter-spacing: 0; color: var(--ink-3); font-weight: 400; margin-left: 10px; }
+  .big .to { display: block; font-size: 56px; letter-spacing: -0.02em; color: var(--ink-2); margin-top: 18px; }
+  .iso { display: flex; margin-top: 44px; padding-bottom: 40px; font: 17px var(--mono); -webkit-font-smoothing: none; }
+  .iso > span { position: relative; }
+  .iso > span > b { font-weight: 400; color: var(--ink); white-space: pre; display: block; padding-bottom: 5px; border-bottom: 1px solid var(--ink-4); margin-right: 3px; }
+  .iso > span.sep > b { border-color: transparent; }
+  .iso > span > em { position: absolute; left: 0; top: calc(100% + 5px); font-style: normal; font-size: 10px; color: var(--ink-3); text-transform: uppercase; white-space: nowrap; }
+  .iso > span:nth-child(even) > em { top: calc(100% + 19px); }
+  .iso > span > em::before { content: ""; position: absolute; left: 0; top: -6px; height: 5px; border-left: 1px solid var(--ink-4); }
+  .iso > span:nth-child(even) > em::before { top: -20px; height: 19px; }
+
+  /* Step layouts */
+  .s1 { padding: 64px 72px 0; }
+  .s1 h1 { font-size: 88px; max-width: 9ch; }
+  .s1 .lede { font-size: 21px; color: var(--ink-2); margin-top: 28px; max-width: 26ch; }
+  .s1 .ghost { position: absolute; right: -150px; top: -40px; opacity: .8; }
+  .s1 .tapewrap { position: absolute; left: 0; right: 0; bottom: 18px; }
+  .hint { font-size: 11px; color: var(--ink-3); padding: 0 72px 12px; display: flex; justify-content: space-between; }
+  .s2 { display: grid; grid-template-columns: 1fr 600px; padding: 0 72px 0; align-items: center; min-height: 680px; }
+  .s2 .left { align-self: start; padding-top: 30px; }
+  .s2 .mini { margin-top: 36px; width: 520px; }
+  .s3 { display: grid; grid-template-columns: 340px 1fr; gap: 90px; padding: 56px 72px 0; }
+  .s3 .sum { font-size: 34px; font-weight: 500; margin-top: 24px; letter-spacing: -0.01em; }
+  .s3 .sum small { display: block; font: 11px var(--mono); color: var(--ink-3); text-transform: uppercase; margin-top: 8px; -webkit-font-smoothing: none; }
+  .fields { display: grid; grid-template-columns: 110px 1fr; align-items: baseline; row-gap: 26px; max-width: 760px; padding-top: 70px; }
+  .fields label { font-size: 11px; color: var(--ink-3); }
+  .fields input { font: 28px var(--sans); color: var(--ink); background: none; border: none; border-bottom: 1px solid var(--ink-4); padding: 4px 0 10px; outline: none; border-radius: 0; width: 100%; }
+  .fields input:focus { border-bottom-color: var(--accent-hi); }
+  .fields .opt { font-size: 10px; color: var(--ink-4); display: block; margin-top: 4px; }
+  .submit { grid-column: 2; display: flex; align-items: center; gap: 26px; margin-top: 26px; }
+  .submit .disc { position: relative; left: auto; top: auto; margin: 0; width: 132px; height: 132px; }
+  .submit .disc::after { -webkit-mask: radial-gradient(circle, transparent 70px, #000 71px); mask: radial-gradient(circle, transparent 70px, #000 71px); }
+  .submit p { font-size: 14px; color: var(--ink-3); max-width: 30ch; }
+  .s4 { display: grid; grid-template-columns: 600px 1fr; gap: 60px; padding: 30px 72px 0; align-items: center; }
+  .s4 h1 { font-size: 112px; color: var(--accent-hi); }
+  .s4 .when { font-size: 36px; font-weight: 500; margin-top: 26px; letter-spacing: -0.01em; }
+  .s4 p { font-size: 18px; color: var(--ink-2); margin-top: 24px; max-width: 42ch; }
+  .s4 .links { margin-top: 16px; font-size: 18px; }
+
+  @media (max-width: 760px) {
+    .top, .foot { padding-left: 18px; padding-right: 18px; }
+    .top { padding-top: 18px; }
+    .s1 { padding: 34px 18px 0; min-height: 620px; }
+    .s1 h1 { font-size: 46px; }
+    .s1 .lede { font-size: 17px; }
+    .s1 .ghost { right: -190px; top: 250px; }
+    .hint { padding: 0 18px 10px; }
+    .s2 { display: block; padding: 6px 18px 0; min-height: 0; }
+    .s2 .left { padding-top: 6px; }
+    .big { font-size: 76px; }
+    .big .u { font-size: 20px; }
+    .big .to { font-size: 28px; margin-top: 8px; }
+    .iso { font-size: 12px; margin-top: 18px; }
+    .iso > span > em { font-size: 9px; }
+    .s2 .dial { margin: 18px auto 0; }
+    .s2 .mini { width: auto; margin: 12px -18px 0; }
+    .disc { width: 108px; height: 108px; margin: -54px 0 0 -54px; }
+    .disc::after { -webkit-mask: radial-gradient(circle, transparent 57px, #000 58px); mask: radial-gradient(circle, transparent 57px, #000 58px); }
+    .s3 { display: block; padding: 24px 18px 0; }
+    .fields { grid-template-columns: 1fr; padding-top: 30px; row-gap: 6px; }
+    .fields label { margin-top: 18px; }
+    .fields input { font-size: 22px; }
+    .submit { grid-column: 1; }
+    .s4 { display: block; padding: 20px 18px 0; }
+    .s4 h1 { font-size: 60px; margin-top: 20px; }
+    .s4 .when { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<header class="top"><img src="/public/brand/schedule-knockout.svg" alt="" /><span class="mono">Schedule</span></header>
+<main id="main"></main>
+<footer class="foot credit mono"><a class="sweep" href="https://theor.net">theor.net</a><button data-theme-toggle class="mono"></button></footer>
+<script type="module">
+import { CONFIG, GUEST as G, NOW, DAY_NAMES, SHORT_MONTHS, dateStr, addDays, todayUTC, hhmm, fmtMin, busyFor, PICK, dayLabel } from "../shared/sample.js";
+import { isoWeek, setupTheme } from "../shared/lib.js";
+
+setupTheme();
+const step = new URLSearchParams(location.search).get("step") || "date";
+const main = document.getElementById("main");
+const S = hhmm(CONFIG.workingHoursStart), E = hhmm(CONFIG.workingHoursEnd);
+const mobile = matchMedia("(max-width: 760px)").matches;
+const base = (ds) => Date.parse(ds + "T00:00:00Z");
+const today = todayUTC();
+const h = (s) => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstChild; };
+const NS = "http://www.w3.org/2000/svg";
+const isFree = (ds, m) => { const t = base(ds) + m * 60000; return t >= NOW && m >= S && m < E && CONFIG.workingDays.includes(new Date(t).getUTCDay()) && !busyFor(ds).some((b) => t >= b.start && t < b.end); };
+const isBusy = (ds, m) => { const t = base(ds) + m * 60000; return busyFor(ds).some((b) => t >= b.start && t < b.end); };
+const openHours = (ds) => { let n = 0; for (let m = S; m < E; m += 15) if (isFree(ds, m)) n++; return n / 4; };
+
+/* ---- ISO 8601 readout with its key ---- */
+function isoKey(ds, m, dur) {
+  const [y, w, d] = isoWeek(ds);
+  const parts = [[String(y), "year"], ["-W" + String(w).padStart(2, "0"), `week ${w}`], ["-" + d, DAY_NAMES[d % 7]], ["T" + fmtMin(m) + "Z", "UTC start"], ["/", ""], ["PT" + dur + "M", `${dur} min`]];
+  return `<div class="iso">${parts.map(([b, e]) => `<span class="${e ? "" : "sep"}"><b>${b}</b><em>${e || "&nbsp;"}</em></span>`).join("")}</div>`;
+}
+
+/* ---- Tape of days ---- */
+function tape(pick) {
+  const el = h(`<div class="tape"><div class="base"></div><div class="strip"></div><div class="notch"></div></div>`);
+  const strip = el.querySelector(".strip");
+  let pickIdx = 0;
+  for (let i = 0; i < 31; i++) {
+    const d = addDays(today, i), ds = dateStr(d), wd = d.getUTCDay();
+    const work = CONFIG.workingDays.includes(wd), oh = work ? openHours(ds) : 0;
+    if (ds === pick) pickIdx = i;
+    const cell = h(`<div class="d ${oh ? "open" : "off"} ${ds === pick ? "pick" : ""}" ${oh ? 'role="button" tabindex="0"' : ""} aria-label="${dayLabel(ds)}, ${oh} open hours"><b>${d.getUTCDate()}</b><i style="height:${work ? 6 + oh * 4 : 4}px"></i><small>${DAY_NAMES[wd].slice(0, 2)}</small></div>`);
+    if (oh) cell.addEventListener("click", () => go("time"));
+    if (d.getUTCDate() === 1 || i === 0) strip.append(h(`<span class="mon" style="left:${i * 46 + 4}px">${SHORT_MONTHS[d.getUTCMonth()]}</span>`));
+    strip.append(cell);
+  }
+  strip.style.transform = `translateX(${-(pickIdx * 46 + 23)}px)`;
+  return el;
+}
+
+/* ---- The dial: 10:00-22:00 UTC is exactly one turn of a clock face ---- */
+function dial({ size, ds, start, dur, interactive, sealed }) {
+  const c = size / 2, rO = size * 0.44, rI = size * 0.34, rN = size * 0.49;
+  const ang = (m) => ((m - S) / (E - S)) * 2 * Math.PI - Math.PI / 2;
+  const pt = (m, r) => [c + r * Math.cos(ang(m)), c + r * Math.sin(ang(m))];
+  const arc = (a, b, r1, r2) => {
+    const [x1, y1] = pt(a, r2), [x2, y2] = pt(b, r2), [x3, y3] = pt(b, r1), [x4, y4] = pt(a, r1);
+    const large = b - a > (E - S) / 2 ? 1 : 0;
+    return `M${x1} ${y1} A${r2} ${r2} 0 ${large} 1 ${x2} ${y2} L${x3} ${y3} A${r1} ${r1} 0 ${large} 0 ${x4} ${y4}Z`;
+  };
+  const wrap = h(`<div class="dial" style="width:${size}px;height:${size}px"></div>`);
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("width", size); svg.setAttribute("height", size); svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  if (interactive) { svg.setAttribute("tabindex", "0"); svg.setAttribute("role", "slider"); svg.setAttribute("aria-label", "Start time, UTC"); }
+  wrap.append(svg);
+  function render() {
+    let s = `<defs><pattern id="busy" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="1.6" height="1.6" fill="var(--ink-4)"/><rect x="2" y="2" width="1.6" height="1.6" fill="var(--ink-4)"/></pattern></defs>`;
+    s += `<circle class="rim" cx="${c}" cy="${c}" r="${rO}" fill="none" stroke="var(--rule)"/><circle cx="${c}" cy="${c}" r="${rI}" fill="none" stroke="var(--rule)"/>`;
+    if (ds) for (let m = S; m < E; m += 15) {
+      if (isBusy(ds, m)) s += `<path d="${arc(m, m + 15, rI + 3, rO - 3)}" fill="url(#busy)"/>`;
+    }
+    for (let m = S; m < E; m += 15) {
+      const hour = m % 60 === 0, free = ds && isFree(ds, m);
+      const [x1, y1] = pt(m, rO + 2), [x2, y2] = pt(m, rO + (hour ? 14 : 7));
+      s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${free ? "var(--accent-hi)" : "var(--ink-4)"}" stroke-width="${hour ? 2 : 1}"/>`;
+      if (free) { const [a1, b1] = pt(m + 7.5, rI + 6), [a2, b2] = pt(m + 7.5, rO - 6); s += `<line x1="${a1}" y1="${b1}" x2="${a2}" y2="${b2}" stroke="var(--accent-hi)" stroke-opacity=".35" stroke-width="1"/>`; }
+      if (hour) { const [nx, ny] = pt(m, rN + (mobile ? 2 : 6)); s += `<text class="num ${start != null && m >= start - 59 && m <= start ? "on" : ""}" x="${nx}" y="${ny}" text-anchor="middle" dominant-baseline="central">${String(m / 60).padStart(2, "0")}</text>`; }
+    }
+    if (start != null) {
+      s += `<path d="${arc(start, start + dur, rI, rO)}" fill="var(--accent)" stroke="var(--accent-hi)" stroke-width="1"/>`;
+      const [hx, hy] = pt(start, rI - 4);
+      s += `<line x1="${c}" y1="${c}" x2="${hx}" y2="${hy}" stroke="var(--ink)" stroke-width="1"/>`;
+      const [ex, ey] = pt(start + dur, (rI + rO) / 2);
+      if (interactive) s += `<circle cx="${ex}" cy="${ey}" r="7" fill="var(--bg)" stroke="var(--accent-hi)" stroke-width="2"/>`;
+    }
+    svg.innerHTML = s;
+    if (interactive) { svg.setAttribute("aria-valuenow", start ?? ""); svg.setAttribute("aria-valuetext", start != null ? `${fmtMin(start)} to ${fmtMin(start + dur)} UTC` : "none"); }
+  }
+  render();
+  if (interactive) {
+    const fits = (a, d) => { if (a < S || a + d > E) return false; for (let m = a; m < a + d; m += 15) if (!isFree(ds, m)) return false; return true; };
+    const slot = (e) => { const r = svg.getBoundingClientRect(); let a = Math.atan2(e.clientY - r.top - c, e.clientX - r.left - c) + Math.PI / 2; if (a < 0) a += 2 * Math.PI; return S + Math.min(47, Math.floor(a / (2 * Math.PI) * 48)) * 15; };
+    let anchor = null;
+    svg.addEventListener("pointerdown", (e) => { const m = slot(e); if (!fits(m, 15)) return; anchor = m; start = m; dur = 15; svg.setPointerCapture(e.pointerId); render(); wrap.dispatchEvent(new CustomEvent("pick", { detail: { start, dur } })); });
+    svg.addEventListener("pointermove", (e) => { if (anchor == null) return; const m = slot(e); const a = Math.min(anchor, m), b = Math.max(anchor, m) + 15; if (b - a <= 60 && fits(a, b - a)) { start = a; dur = b - a; render(); wrap.dispatchEvent(new CustomEvent("pick", { detail: { start, dur } })); } });
+    svg.addEventListener("pointerup", () => (anchor = null));
+    svg.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      const fwd = e.key === "ArrowRight" || e.key === "ArrowUp";
+      let s0 = start ?? S, d0 = dur ?? 15;
+      if (e.shiftKey) d0 = Math.max(15, Math.min(60, d0 + (fwd ? 15 : -15))); else s0 += fwd ? 15 : -15;
+      while (s0 >= S && s0 + d0 <= E && !fits(s0, d0)) s0 += fwd ? 15 : -15;
+      if (s0 >= S && s0 + d0 <= E) { start = s0; dur = d0; render(); wrap.dispatchEvent(new CustomEvent("pick", { detail: { start, dur } })); }
+    });
+  }
+  return wrap;
+}
+
+/* ---------------- Steps ---------------- */
+function stepDate() {
+  const el = h(`<section class="s1"><h1 class="display">Book a call with Theo.</h1><p class="lede">Video, 15 to 60 minutes. Pick a day, then turn the dial.</p></section>`);
+  main.append(el);
+  const g = dial({ size: mobile ? 420 : 760, ds: null, start: null, dur: 0 });
+  g.classList.add("ghost"); el.append(g);
+  const tw = h(`<div class="tapewrap"><div class="hint mono"><span>Taller mark, more open time</span><span>Next 30 days · UTC</span></div></div>`);
+  tw.append(tape(null)); el.append(tw);
+  tw.querySelector(".strip").style.transform = `translateX(${mobile ? -150 : -560}px)`;
+  main.style.minHeight = mobile ? "640px" : "700px";
+}
+
+function stepTime() {
+  const ds = PICK.date;
+  const el = h(`<section class="s2"><div class="left"><a class="back mono sweep" href="?step=date">&lt; ${dayLabel(ds)} · other days</a>
+    <div style="margin-top:${mobile ? 16 : 40}px" id="read"></div><div class="mini" id="tp"></div></div><div id="dw"></div></section>`);
+  main.append(el);
+  const read = el.querySelector("#read");
+  const show = (s, d) => { read.innerHTML = `<div class="big">${fmtMin(s)}<span class="u">UTC</span><span class="to">to ${fmtMin(s + d)}</span></div>${isoKey(ds, s, d)}`; };
+  show(PICK.startMin, PICK.duration);
+  el.querySelector("#tp").append(tape(ds));
+  const d = dial({ size: mobile ? 354 : 600, ds, start: PICK.startMin, dur: PICK.duration, interactive: true });
+  d.append(h(`<a class="disc" href="?step=form"><span class="l">Next</span><span class="s">details</span></a>`));
+  d.addEventListener("pick", (e) => show(e.detail.start, e.detail.dur));
+  el.querySelector("#dw").append(d);
+}
+
+function stepForm() {
+  const ds = PICK.date, end = PICK.startMin + PICK.duration;
+  const el = h(`<section class="s3"><div><a class="back mono sweep" href="?step=time">&lt; Turn back</a><div id="dw" style="margin-top:26px"></div>
+      <div class="sum">${dayLabel(ds)}<br>${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC<small>${PICK.duration} min · video</small></div></div>
+    <form class="fields" onsubmit="location.search='?step=done&theme='+document.documentElement.dataset.theme;return false">
+      <label class="mono" for="n">Name</label><input id="n" value="${G.name}" autocomplete="name" required />
+      <label class="mono" for="e">Email</label><input id="e" type="email" value="${G.email}" autocomplete="email" required />
+      <label class="mono" for="t">About<span class="opt">optional</span></label><input id="t" value="${G.notes}" />
+      <div class="submit"><button class="disc" type="submit"><span class="l">Book</span><span class="s">${fmtMin(PICK.startMin)}Z</span></button><p>The invite with the call link goes to your email.</p></div>
+    </form></section>`);
+  main.append(el);
+  if (!mobile) el.querySelector("#dw").append(dial({ size: 300, ds, start: PICK.startMin, dur: PICK.duration }));
+  else el.querySelector("#dw").remove();
+}
+
+function stepDone() {
+  const ds = PICK.date, end = PICK.startMin + PICK.duration;
+  const el = h(`<section class="s4"><div id="dw"></div><div><h1 class="display">Booked.</h1>
+    <div class="when">${dayLabel(ds)}, ${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC</div>${isoKey(ds, PICK.startMin, PICK.duration)}
+    <p>The invite is on its way to ${G.email}, with the call link.</p><div class="links"><a class="sweep" href="#">Reschedule or cancel</a></div></div></section>`);
+  main.append(el);
+  const d = dial({ size: mobile ? 354 : 600, ds: null, start: PICK.startMin, dur: PICK.duration });
+  d.append(h(`<span class="disc seal"><img src="/public/brand/schedule-knockout.svg" alt="" /></span>`));
+  el.querySelector("#dw").append(d);
+}
+
+function go(s) { const u = new URL(location.href); u.searchParams.set("step", s); location.href = u; }
+({ date: stepDate, time: stepTime, form: stepForm, done: stepDone })[step]();
+</script>
+</body>
+</html>

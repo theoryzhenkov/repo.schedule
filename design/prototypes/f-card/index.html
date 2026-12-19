@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Schedule · Theo Ryzhenkov</title>
+<link rel="stylesheet" href="../shared/ground.css" />
+<style>
+  /* The card is a physical object: paper on dark ground, dark card on paper ground. */
+  :root { --card: #eee9dc; --card-ink: #141414; --card-2: #6b675d; --card-3: #b9b2a1; }
+  :root[data-theme="light"] { --card: #1f1e1b; --card-ink: #eee9dc; --card-2: #a8a293; --card-3: #4d4a43; }
+  body { min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; }
+  .top { display: flex; align-items: center; gap: 12px; padding: 28px 72px 0; }
+  .top img { width: 28px; height: 28px; }
+  .top .mono { font-size: 12px; color: var(--ink-2); }
+  main { flex: 1; position: relative; }
+  .foot { display: flex; justify-content: space-between; padding: 22px 72px 26px; }
+  .back { font-size: 11px; color: var(--ink-3); }
+  .lay { display: grid; grid-template-columns: 1fr 640px; gap: 40px; padding: 40px 72px 0 72px; }
+  .lay h1 { font-size: 84px; }
+  .lede { font-size: 20px; color: var(--ink-2); margin-top: 26px; max-width: 26ch; line-height: 1.4; }
+  .note { font-size: 11px; color: var(--ink-3); margin-top: 30px; line-height: 2; }
+
+  /* Card */
+  .cardwrap { position: relative; }
+  .tabs { display: flex; gap: 4px; padding-left: 24px; height: 28px; align-items: flex-end; }
+  .key i { display: inline-block; width: 10px; height: 5px; vertical-align: 1px; margin: 0 5px 0 12px; }
+  .tab { text-decoration: none; font: 11px var(--mono); -webkit-font-smoothing: none; text-transform: uppercase; padding: 6px 14px 5px; color: var(--ink-3); border: 1px solid var(--ink-4); border-bottom: none; clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 100%, 0 100%); background: transparent; }
+  .tab.on { background: var(--card); color: var(--card-ink); border-color: var(--card); padding-top: 8px; }
+  .tab:not(.on):hover { color: var(--ink); }
+  .card { background: var(--card); color: var(--card-ink); position: relative; padding: 18px 22px 16px; user-select: none; -webkit-user-select: none; }
+  .card .hd { display: flex; justify-content: space-between; font: 11px var(--mono); -webkit-font-smoothing: none; text-transform: uppercase; color: var(--card-2); }
+  .card .hd b { color: var(--card-ink); font-weight: 400; }
+  .grid { display: grid; grid-template-columns: 58px repeat(5, 1fr); margin-top: 12px; touch-action: none; }
+  .colh { text-align: center; padding-bottom: 10px; border-bottom: 1px solid var(--card-3); }
+  .colh b { display: block; font-size: 26px; font-weight: 500; line-height: 1.1; }
+  .colh small { font: 10px var(--mono); -webkit-font-smoothing: none; text-transform: uppercase; color: var(--card-2); }
+  .colh.full b, .colh.full small { color: var(--card-3); }
+  .gut { position: relative; }
+  .gut span { position: absolute; left: 0; font: 10px var(--mono); -webkit-font-smoothing: none; color: var(--card-2); transform: translateY(-50%); white-space: nowrap; }
+  .gut span b { color: var(--card-ink); font-weight: 400; margin-right: 6px; }
+  .col { position: relative; }
+  .col .hr { position: absolute; left: 0; right: 0; border-top: 1px dotted var(--card-3); }
+  .slot { position: absolute; left: 50%; width: 9px; height: 5px; margin-left: -4.5px; border: 1px solid var(--card-3); }
+  .col:hover .slot.free { border-color: var(--card-ink); }
+  .hole { position: absolute; left: 34%; right: 34%; background: var(--bg); border-radius: 1px; }
+  .past { position: absolute; left: 8%; right: 8%; top: 0; border-left: 1px solid var(--card-3); border-right: 1px solid var(--card-3); opacity: .5; }
+  .ink { position: absolute; left: 10%; right: 10%; background: var(--accent); color: #eee9dc; font: 11px var(--mono); -webkit-font-smoothing: none; display: flex; align-items: center; justify-content: center; filter: url(#rough); }
+  .card .key { margin-top: 14px; font: 10px var(--mono); -webkit-font-smoothing: none; text-transform: uppercase; color: var(--card-2); display: flex; justify-content: space-between; border-top: 1px solid var(--card-3); padding-top: 8px; }
+
+  /* Stamp: the commit. A handle on the ground, ink-coloured, seal as its face. */
+  .stamp { display: inline-flex; align-items: center; gap: 16px; background: var(--ink); color: var(--bg); padding: 10px 24px 10px 10px; font: 13px var(--mono); text-transform: uppercase; letter-spacing: .06em; -webkit-font-smoothing: none; text-decoration: none; }
+  .stamp img { width: 48px; height: 48px; transition: transform 120ms steps(3); }
+  .stamp:hover img, .stamp:focus-visible img { transform: rotate(-14deg) translateY(-2px); }
+  .stamp:active img { transform: rotate(-14deg) scale(.9); }
+  .stamp small { display: block; font-size: 10px; opacity: .65; letter-spacing: .03em; margin-top: 3px; }
+
+  /* Impression left by the stamp */
+  .impr { position: absolute; pointer-events: none; transform: rotate(-13deg); display: flex; align-items: center; gap: 10px; filter: url(#ink); }
+  .impr img { width: 96px; height: 96px; }
+  .impr div { font: 13px var(--mono); -webkit-font-smoothing: none; color: var(--accent); text-transform: uppercase; border: 2px solid var(--accent); padding: 6px 9px; line-height: 1.4; background: transparent; }
+  :root[data-theme="light"] .impr div { color: var(--accent-hi); border-color: #3a9a5a; color: #4fb06f; }
+
+  /* Stack of week cards (step 1) */
+  .stack { position: relative; height: 740px; }
+  .stack .cardwrap { position: absolute; top: 0; left: 0; width: 640px; }
+  .stack .b1 { transform: translate(30px, 18px) rotate(3.2deg); opacity: .9; }
+  .stack .b2 { transform: translate(-14px, 10px) rotate(-2.1deg); }
+  .stack .b1 .card *, .stack .b2 .card * { visibility: hidden; }
+
+  /* Back of card (step 3) */
+  .back-card .card { padding: 26px 30px 26px; }
+  .back-card h3 { font: 11px var(--mono); -webkit-font-smoothing: none; text-transform: uppercase; color: var(--card-2); display: flex; justify-content: space-between; }
+  .back-card .line { margin-top: 34px; }
+  .back-card label { display: block; font: 10px var(--mono); -webkit-font-smoothing: none; text-transform: uppercase; color: var(--card-2); }
+  .back-card input { width: 100%; background: none; border: none; border-bottom: 1px solid var(--card-3); font: 26px var(--sans); color: var(--card-ink); padding: 6px 0 8px; outline: none; border-radius: 0; }
+  .back-card input:focus { border-bottom-color: var(--accent); }
+  .back-card .sum { margin-top: 40px; font-size: 22px; font-weight: 500; }
+  .back-card .sum small { display: block; font: 10px var(--mono); color: var(--card-2); text-transform: uppercase; -webkit-font-smoothing: none; margin-top: 4px; }
+
+  .done h1 { color: var(--accent-hi); }
+  .done .when { font-size: 34px; font-weight: 500; margin-top: 26px; letter-spacing: -0.01em; }
+  .done p { font-size: 18px; color: var(--ink-2); margin-top: 22px; max-width: 40ch; }
+  .done .links { margin-top: 14px; font-size: 18px; }
+
+  @media (max-width: 760px) {
+    .top, .foot { padding-left: 18px; padding-right: 18px; }
+    .top { padding-top: 18px; }
+    .lay { display: block; padding: 24px 18px 0; }
+    .lay h1 { font-size: 46px; }
+    .lede { font-size: 17px; margin-top: 14px; }
+    .note { margin: 14px 0 22px; }
+    .stack { height: 470px; }
+    .stack .cardwrap { width: 100%; }
+    .card { padding: 14px 12px 12px; }
+    .grid { grid-template-columns: 44px repeat(5, 1fr); }
+    .colh b { font-size: 19px; }
+    .gut span b { display: block; margin: 0; }
+    .gut span i { display: none; }
+    .tabs { padding-left: 10px; }
+    .stamp { margin-top: 18px; }
+    .impr img { width: 64px; height: 64px; }
+    .impr div { font-size: 11px; }
+    .side { margin-bottom: 20px; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.4 1.55" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>
+  <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="2" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.4 1.25" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>
+</svg>
+<header class="top"><img src="/public/brand/schedule-knockout.svg" alt="" /><span class="mono">Schedule</span></header>
+<main id="main"></main>
+<footer class="foot credit mono"><a class="sweep" href="https://theor.net">theor.net</a><button data-theme-toggle class="mono"></button></footer>
+<script type="module">
+import { CONFIG, GUEST as G, NOW, DAY_NAMES, SHORT_MONTHS, dateStr, addDays, todayUTC, hhmm, fmtMin, busyFor, PICK, dayLabel } from "../shared/sample.js";
+import { isoWeek, setupTheme } from "../shared/lib.js";
+
+setupTheme();
+const step = new URLSearchParams(location.search).get("step") || "date";
+const main = document.getElementById("main");
+const S = hhmm(CONFIG.workingHoursStart), E = hhmm(CONFIG.workingHoursEnd);
+const mobile = matchMedia("(max-width: 760px)").matches;
+const RH = mobile ? 11 : 12; // px per 15-minute row
+const base = (ds) => Date.parse(ds + "T00:00:00Z");
+const h = (s) => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstChild; };
+const isFree = (ds, m) => { const t = base(ds) + m * 60000; return t >= NOW && !busyFor(ds).some((b) => t >= b.start && t < b.end); };
+const isBusy = (ds, m) => { const t = base(ds) + m * 60000; return busyFor(ds).some((b) => t >= b.start && t < b.end); };
+const minCode = (m) => String(m).padStart(4, "0");
+const monday = new Date(Date.UTC(2026, 11, 21));
+
+function weekCard({ mon, sel, stamp, interactive }) {
+  const days = [0, 1, 2, 3, 4].map((i) => dateStr(addDays(mon, i)));
+  const [y, w] = isoWeek(days[0]);
+  const wrap = h(`<div class="cardwrap"><div class="tabs">${[52, 53, 1].map((n) => `<a class="tab ${n === w ? "on" : ""}" href="#">${n === 1 ? "2027-" : "2026-"}W${String(n).padStart(2, "0")}</a>`).join("")}</div>
+    <div class="card"><div class="hd"><span><b>Theo Ryzhenkov</b> · time card</span><span>${y}-W${String(w).padStart(2, "0")} · UTC</span></div><div class="grid"></div>
+    <div class="key"><span>Row = minute of the UTC day</span><span><i style="background:var(--bg)"></i>punched · taken<i style="border:1px solid var(--card-3)"></i>open</span></div></div></div>`);
+  const grid = wrap.querySelector(".grid");
+  const Hh = ((E - S) / 15) * RH;
+  grid.append(h(`<div class="colh"></div>`));
+  for (const ds of days) {
+    const d = new Date(ds + "T00:00:00Z");
+    let open = 0; for (let m = S; m < E; m += 15) if (isFree(ds, m)) open++;
+    grid.append(h(`<div class="colh ${open ? "" : "full"}"><b>${d.getUTCDate()}</b><small>${mobile ? "" : DAY_NAMES[d.getUTCDay()] + " · "}${open ? Math.floor(open / 4) + "h" : "full"}</small></div>`));
+  }
+  const gut = h(`<div class="gut" style="height:${Hh + 14}px"></div>`);
+  for (let m = S; m <= E; m += 60) gut.append(h(`<span style="top:${((m - S) / 15) * RH + 8}px"><b>${fmtMin(m).slice(0, 2)}</b><i style="font-style:normal">${minCode(m)}</i></span>`));
+  grid.append(gut);
+  days.forEach((ds, ci) => {
+    const col = h(`<div class="col" style="height:${Hh + 14}px" data-ds="${ds}"></div>`);
+    for (let m = S; m < E; m += 60) col.append(h(`<div class="hr" style="top:${((m - S) / 15) * RH + 8}px"></div>`));
+    const pastRows = Math.max(0, Math.min((E - S) / 15, Math.ceil((NOW - base(ds) - S * 60000) / 900000)));
+    if (pastRows) col.append(h(`<div class="past" style="height:${pastRows * RH + 8}px"></div>`));
+    // Busy time is knocked out of the card: real holes, the ground shows through.
+    // One punched hole per taken 15-minute row, like a real card.
+    for (let m = S; m < E; m += 15) {
+      const y = ((m - S) / 15) * RH + 8;
+      if (isBusy(ds, m)) col.append(h(`<div class="hole" style="top:${y + 2}px;height:${RH - 4}px"></div>`));
+      else if (isFree(ds, m)) col.append(h(`<div class="slot free" style="top:${y + (RH - 5) / 2}px"></div>`));
+    }
+    if (sel && ds === sel.date) col.append(h(`<div class="ink" style="top:${((sel.startMin - S) / 15) * RH + 8}px;height:${(sel.duration / 15) * RH}px">${mobile ? minCode(sel.startMin) : minCode(sel.startMin) + "–" + minCode(sel.startMin + sel.duration)}</div>`));
+    if (stamp && ds === sel.date) col.append(h(`<div class="impr" style="top:${((sel.startMin - S) / 15) * RH - (mobile ? 30 : 46)}px;left:${ci >= 3 ? (mobile ? -150 : -210) : (mobile ? -10 : -20)}px"><img src="/public/brand/schedule-knockout.svg" alt="" /><div>Booked<br>${ds.slice(8)} ${SHORT_MONTHS[+ds.slice(5, 7) - 1]} ${fmtMin(sel.startMin)}Z</div></div>`));
+    if (interactive) {
+      col.addEventListener("click", () => go("time"));
+      col.style.cursor = "pointer";
+    }
+    grid.append(col);
+  });
+  return wrap;
+}
+
+function stepDate() {
+  const el = h(`<section class="lay"><div class="side"><h1 class="display">Time<br>with Theo.</h1><p class="lede">A video call, 15 to 60 minutes. Pull a week, punch an open slot.</p><p class="note mono">This week's card is on top.<br>Tabs pull the next two.</p></div><div class="stack"></div></section>`);
+  main.append(el);
+  const st = el.querySelector(".stack");
+  const b1 = weekCard({ mon: addDays(monday, 14) }); b1.classList.add("b1");
+  const b2 = weekCard({ mon: addDays(monday, 7) }); b2.classList.add("b2");
+  const front = weekCard({ mon: monday, interactive: true });
+  st.append(b1, b2, front);
+  if (mobile) { st.style.height = "auto"; b1.remove(); b2.remove(); front.style.position = "relative"; }
+}
+
+function stepTime() {
+  const el = h(`<section class="lay"><div class="side"><a class="back mono sweep" href="?step=date">&lt; Week cards</a>
+    <h1 class="display" style="margin-top:22px">${dayLabel(PICK.date)}</h1>
+    <p class="lede" style="font-size:44px;color:var(--ink);font-weight:500;letter-spacing:-0.02em;margin-top:18px">${fmtMin(PICK.startMin)}–${fmtMin(PICK.startMin + PICK.duration)} <span style="color:var(--ink-3);font-size:.5em">UTC</span></p>
+    <p class="note mono">Punched rows ${minCode(PICK.startMin)}–${minCode(PICK.startMin + PICK.duration)} · ${PICK.duration} min<br>Drag down a column for longer</p>
+    <div style="margin-top:34px"><a class="stamp" href="?step=form"><img src="/public/brand/schedule.svg" alt="" /><span>Turn the card over<small>add your details</small></span></a></div></div><div id="c"></div></section>`);
+  main.append(el);
+  el.querySelector("#c").append(weekCard({ mon: monday, sel: PICK }));
+}
+
+function stepForm() {
+  const end = PICK.startMin + PICK.duration;
+  const el = h(`<section class="lay"><div class="side"><a class="back mono sweep" href="?step=time">&lt; Front of card</a>
+    <h1 class="display" style="margin-top:22px">${dayLabel(PICK.date)}<br>${fmtMin(PICK.startMin)}<span style="color:var(--ink-3)">Z</span></h1>
+    <p class="note mono">${PICK.duration} min · video<br>The invite carries the call link</p>
+    <div style="margin-top:34px"><button class="stamp" form="f"><img src="/public/brand/schedule.svg" alt="" /><span>Stamp &amp; book<small>${dayLabel(PICK.date)}, ${fmtMin(PICK.startMin)} UTC</small></span></button></div></div>
+    <div class="cardwrap back-card"><div class="tabs"><span class="tab on">Reverse</span></div><form class="card" id="f" onsubmit="location.search='?step=done&theme='+document.documentElement.dataset.theme;return false">
+      <h3><span>Who's calling</span><span>${minCode(PICK.startMin)}–${minCode(end)} · ${PICK.date}</span></h3>
+      <div class="line"><label for="n">Name</label><input id="n" value="${G.name}" autocomplete="name" required /></div>
+      <div class="line"><label for="e">Email · the invite goes here</label><input id="e" type="email" value="${G.email}" autocomplete="email" required /></div>
+      <div class="line"><label for="t">What about · optional</label><input id="t" value="${G.notes}" /></div>
+      <div class="sum">${dayLabel(PICK.date)}, ${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC<small>with Theo Ryzhenkov · video</small></div>
+    </form></div></section>`);
+  main.append(el);
+}
+
+function stepDone() {
+  const end = PICK.startMin + PICK.duration;
+  const el = h(`<section class="lay done"><div class="side"><h1 class="display">Booked.</h1>
+    <div class="when">${dayLabel(PICK.date)}, ${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC</div>
+    <p>The invite is on its way to ${G.email}. The call link is inside.</p><div class="links"><a class="sweep" href="#">Reschedule or cancel</a></div></div><div id="c"></div></section>`);
+  main.append(el);
+  el.querySelector("#c").append(weekCard({ mon: monday, sel: PICK, stamp: true }));
+}
+
+function go(s) { const u = new URL(location.href); u.searchParams.set("step", s); location.href = u; }
+({ date: stepDate, time: stepTime, form: stepForm, done: stepDone })[step]();
+</script>
+</body>
+</html>

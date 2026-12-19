@@ -1,0 +1,57 @@
+/* Ground for directions D/E/F: fonts + theme tokens. No stock controls. */
+@font-face { font-family: "Instrument Sans"; font-weight: 400; font-display: swap; src: url("/public/fonts/instrument-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 500; font-display: swap; src: url("/public/fonts/instrument-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 600; font-display: swap; src: url("/public/fonts/instrument-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Departure Mono"; font-weight: 400; font-display: swap; src: url("/public/fonts/departure-mono-latin-400-normal.woff2") format("woff2"); }
+
+:root {
+  color-scheme: dark;
+  --bg: #141414;
+  --ink: #eee9dc;
+  --ink-2: #b9b3a4;
+  --ink-3: #7d786d;
+  --ink-4: #4a4740;
+  --rule: #2b2a27;
+  --paper: #eee9dc;       /* physical objects keep paper colour in both themes */
+  --paper-ink: #141414;
+  --accent: #1d6a35;      /* SC registered: fills, seal */
+  --accent-hi: #6fc086;   /* green as text/line on dark */
+  --sun: #d9c9a0;         /* daylight grain */
+  --sun-2: #8f8467;
+  --sans: "Instrument Sans", system-ui, sans-serif;
+  --mono: "Departure Mono", ui-monospace, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eee9dc;
+  --ink: #141414;
+  --ink-2: #4c4942;
+  --ink-3: #7a7569;
+  --ink-4: #b5ae9d;
+  --rule: #d8d1c0;
+  --paper: #fbf8f0;
+  --paper-ink: #141414;
+  --accent: #1d6a35;
+  --accent-hi: #1d6a35;
+  --sun: #a8832e;
+  --sun-2: #c9b98f;
+}
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { background: var(--bg); }
+body { font-family: var(--sans); color: var(--ink); line-height: 1.5; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.03em; -webkit-font-smoothing: none; }
+.display { font-family: var(--mono); text-transform: uppercase; -webkit-font-smoothing: none; line-height: 0.98; letter-spacing: 0.01em; font-weight: 400; }
+a { color: inherit; }
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+::selection { background: var(--accent); color: #eee9dc; }
+:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 3px; }
+
+/* Shared quiet link: underline sweeps in from the left. */
+.sweep { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size 120ms ease-out; padding-bottom: 2px; }
+.sweep:hover, .sweep:focus-visible { background-size: 100% 1px; }
+
+.credit { font-size: 11px; color: var(--ink-3); display: flex; gap: 22px; align-items: center; }
+.credit a { text-decoration: none; color: var(--ink-3); }
+.credit a:hover, .credit button:hover { color: var(--ink); }
+.credit button { font-size: 11px; color: var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

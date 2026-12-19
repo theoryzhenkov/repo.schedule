@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Schedule · Theo Ryzhenkov</title>
+<link rel="stylesheet" href="../shared/ground.css" />
+<style>
+  body { min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; }
+  .top { display: flex; align-items: center; gap: 12px; padding: 28px 72px 0; }
+  .top img { width: 28px; height: 28px; }
+  .top .mono { font-size: 12px; color: var(--ink-2); }
+  .top .clock { margin-left: auto; font-size: 11px; color: var(--ink-3); }
+  .top .clock b { color: var(--ink-2); font-weight: 400; }
+  main { flex: 1; position: relative; }
+  .foot { display: flex; justify-content: space-between; padding: 22px 72px 26px; }
+
+  /* ---- Step 1: the light chart ---- */
+  .s1 { display: grid; grid-template-columns: 470px 1fr; padding: 72px 0 0 72px; gap: 40px; }
+  .s1 h1 { font-size: 82px; }
+  .lede { font-size: 21px; color: var(--ink-2); margin-top: 28px; max-width: 22ch; line-height: 1.35; }
+  .howto { font-size: 11px; color: var(--ink-3); margin-top: 40px; line-height: 2; }
+  .howto i { display: inline-block; width: 18px; height: 6px; vertical-align: 1px; margin-right: 8px; }
+  .chart { padding-top: 6px; }
+  .axis { position: relative; height: 46px; margin-left: 74px; font-size: 11px; color: var(--ink-3); }
+  .axis span { position: absolute; top: 22px; transform: translateX(-50%); }
+  .axis .open { position: absolute; top: 8px; height: 6px; border: 1px solid var(--ink-4); border-bottom: none; }
+  .axis .open em { position: absolute; top: -9px; left: 8px; font-style: normal; white-space: nowrap; color: var(--ink-3); background: var(--bg); padding: 0 6px; }
+  .rows { display: flex; flex-direction: column; gap: 5px; }
+  .row { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; text-align: left; position: relative; width: 100%; }
+  .row .lbl { font-size: 11px; color: var(--ink-2); }
+  .row canvas { width: 100%; height: 24px; display: block; image-rendering: pixelated; }
+  .row.we canvas { height: 10px; opacity: .55; }
+  .row.we .lbl, .row.full .lbl { color: var(--ink-4); }
+  .row.full { cursor: default; }
+  .row:not(.we):not(.full):hover .lbl, .row:focus-visible .lbl { color: var(--accent-hi); }
+  .row:not(.we):not(.full):hover::after { content: ""; position: absolute; left: 74px; right: 0; bottom: -3px; height: 1px; background: var(--accent-hi); }
+  .row .tag { position: absolute; font-size: 10px; color: var(--ink-2); background: var(--bg); padding: 0 6px; transform: translate(10px, 0); }
+  .now { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--ink); }
+  .now::before { content: "NOW"; position: absolute; top: -12px; left: 5px; font: 10px var(--mono); color: var(--ink-2); -webkit-font-smoothing: none; }
+
+  /* ---- Step 2: one day, two skies ---- */
+  .s2 { padding: 40px 72px 0; }
+  .back { font-size: 11px; color: var(--ink-3); }
+  .dayhead { display: flex; align-items: flex-end; gap: 36px; margin: 22px 0 34px; }
+  .dayhead h1 { font-size: 116px; }
+  .dayhead .meta { font-size: 11px; color: var(--ink-3); padding-bottom: 12px; line-height: 2; }
+  .dayhead .meta a { color: var(--ink-2); }
+  .instrument { position: relative; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .hrs { position: relative; height: 18px; font-size: 11px; color: var(--ink-3); }
+  .hrs span { position: absolute; transform: translateX(-50%); }
+  .hrs.utc { color: var(--ink-2); height: 22px; padding-top: 4px; }
+  .who { position: absolute; left: 0; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+  .sky { display: block; width: 100%; height: 30px; image-rendering: pixelated; }
+  .track { display: block; width: 100%; height: 132px; image-rendering: pixelated; cursor: crosshair; }
+  .sel { position: absolute; pointer-events: none; }
+  .sel .beam { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--accent-hi); border-right: 1px solid var(--accent-hi); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .sel .slab { position: absolute; background: var(--accent); color: #eee9dc; padding: 8px 10px; font-size: 17px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+  .sel .slab small { display: block; font: 10px var(--mono); text-transform: uppercase; opacity: .8; -webkit-font-smoothing: none; }
+  .read { position: absolute; font-size: 11px; color: var(--ink); white-space: nowrap; background: var(--bg); padding: 0 6px; }
+  .read b { color: var(--accent-hi); font-weight: 400; }
+  .commit { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 30px; }
+  .commit .t { font-size: 58px; font-weight: 500; line-height: 1; letter-spacing: -0.02em; }
+  .commit .t small { display: block; font: 11px var(--mono); color: var(--ink-3); letter-spacing: .03em; margin-top: 12px; text-transform: uppercase; -webkit-font-smoothing: none; }
+
+  /* Primary action: a bar of light. Green at rest; on hover the dither front floods it. */
+  .flood { text-decoration: none; position: relative; display: inline-flex; align-items: center; gap: 18px; background: var(--accent); color: #eee9dc; font: 14px var(--mono); text-transform: uppercase; letter-spacing: .05em; -webkit-font-smoothing: none; padding: 20px 28px 20px 26px; overflow: hidden; isolation: isolate; }
+  .flood::before { content: ""; position: absolute; inset: 0; width: 0; z-index: -1;
+    background-color: #2a8a49;
+    background-image: radial-gradient(#1d6a35 0.9px, transparent 1.1px), radial-gradient(#1d6a35 0.9px, transparent 1.1px);
+    background-size: 4px 4px; background-position: 0 0, 2px 2px; transition: width 160ms steps(8); }
+  .flood:hover::before, .flood:focus-visible::before { width: 100%; }
+  .flood .arr { transition: transform 120ms steps(3); }
+  .flood:hover .arr { transform: translateX(5px); }
+  .flood:active { background: #154f27; }
+
+  /* ---- Step 3: a sentence, not a form ---- */
+  .s3 { display: grid; grid-template-columns: 440px 1fr; gap: 80px; padding: 72px 72px 0; }
+  .s3 h1 { font-size: 60px; }
+  .held { position: absolute; left: 0; right: 0; bottom: 0; }
+  .held canvas { display: block; width: 100%; height: 64px; image-rendering: pixelated; }
+  .held .k { position: absolute; left: 72px; top: -22px; font-size: 11px; color: var(--ink-3); }
+  .s3 .meta { font-size: 11px; color: var(--ink-3); margin-top: 22px; line-height: 2; }
+  .sentence { font-size: 32px; line-height: 1.9; color: var(--ink-2); max-width: 760px; }
+  .sentence input, .sentence textarea { field-sizing: content; min-width: 6ch; font: inherit; color: var(--ink); background: transparent; border: none; border-bottom: 1px solid var(--ink-4); padding: 0 2px; outline: none; border-radius: 0; }
+  .sentence input:focus, .sentence textarea:focus { border-bottom-color: var(--accent-hi); }
+  .sentence input::placeholder { color: var(--ink-4); }
+  .sentence .opt { font: 11px var(--mono); color: var(--ink-3); vertical-align: 6px; -webkit-font-smoothing: none; }
+  .s3 .flood { margin-top: 44px; }
+
+  /* ---- Step 4: booked, in both skies ---- */
+  .s4 { display: grid; grid-template-columns: 1fr 420px; gap: 60px; padding: 72px 72px 0; }
+  .s4 h1 { font-size: 132px; color: var(--accent-hi); }
+  .s4 .when { font-size: 38px; font-weight: 500; margin-top: 30px; letter-spacing: -0.01em; }
+  .s4 .iso { font-size: 12px; color: var(--ink-3); margin-top: 10px; }
+  .s4 p { font-size: 18px; color: var(--ink-2); margin-top: 30px; max-width: 52ch; }
+  .s4 .links { margin-top: 18px; font-size: 18px; }
+  .s4 { grid-template-columns: 1fr 560px; padding-right: 0; }
+  .moment { position: relative; padding-top: 8px; }
+  .moment canvas { display: block; width: 100%; height: 340px; image-rendering: pixelated; }
+  .moment .r { position: absolute; left: 0; right: 72px; font-size: 11px; color: var(--ink-2); display: flex; justify-content: space-between; }
+  .moment .r b { color: var(--ink); font-weight: 400; }
+  .moment .hz { position: absolute; left: 0; right: 0; top: 178px; height: 1px; background: var(--ink-4); }
+  .moment .hz span { position: absolute; left: 0; top: -6px; padding-right: 6px; font-size: 10px; color: var(--ink-3); background: var(--bg); padding-left: 6px; }
+  .moment .ax { position: relative; height: 18px; margin-top: 6px; font-size: 11px; color: var(--ink-3); }
+  .moment .ax span { position: absolute; transform: translateX(-50%); }
+  /* Mobile instrument runs top-to-bottom. */
+  .vins { display: grid; grid-template-columns: 26px 22px minmax(0,1fr) 34px 22px 26px; position: relative; user-select: none; touch-action: none; }
+  .vins canvas { display: block; width: 100%; height: 720px; image-rendering: pixelated; }
+  .vins .lab { position: relative; font-size: 10px; color: var(--ink-3); }
+  .vins .lab span { position: absolute; transform: translateY(-50%); width: 100%; text-align: center; }
+  .vins .lab.utc { color: var(--ink-2); }
+  .vins .heads { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-3); margin-bottom: 8px; }
+  .vsel { position: absolute; left: 26px; right: 26px; pointer-events: none; border-top: 1px solid var(--accent-hi); border-bottom: 1px solid var(--accent-hi); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .vsel i { position: absolute; left: 22px; right: 82px; top: 0; bottom: 0; background: var(--accent); }
+  .vsel span { position: absolute; left: 30px; top: 50%; transform: translateY(-50%); color: #eee9dc; font-size: 14px; font-weight: 500; }
+
+  @media (max-width: 760px) {
+    .top { padding: 18px 18px 0; }
+    .top .clock span:not(:last-child) { display: none; }
+    .foot { padding: 18px; }
+    .s1 { display: block; padding: 36px 0 0 18px; }
+    .s1 h1 { font-size: 46px; }
+    .lede { font-size: 17px; margin-top: 16px; }
+    .howto { margin: 18px 0 26px; }
+    .chart { padding-right: 18px; }
+    .axis { margin-left: 52px; }
+    .row { grid-template-columns: 52px 1fr; }
+    .row:not(.we):not(.full):hover::after { left: 52px; }
+    .s2 { padding: 20px 18px 140px; }
+    .dayhead { flex-direction: column; align-items: flex-start; gap: 4px; margin: 14px 0 18px; }
+    .dayhead h1 { font-size: 56px; }
+    .dayhead .meta { padding: 0; }
+    .commit { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); padding: 14px 18px 18px; border-top: 1px solid var(--accent-hi); margin: 0; z-index: 4; }
+    .commit .t { font-size: 26px; }
+    .commit .t small { margin-top: 6px; }
+    .flood { padding: 15px 16px; font-size: 12px; gap: 10px; }
+    .s3 { display: block; padding: 32px 18px 0; }
+    .s3 h1 { font-size: 40px; }
+    .sentence { font-size: 22px; margin-top: 28px; line-height: 2.1; }
+    .sentence input { width: 100%; }
+    .s4 { display: block; padding: 32px 18px 0; }
+    .s4 h1 { font-size: 64px; }
+    .s4 .when { font-size: 26px; margin-top: 16px; }
+    .moment { margin-top: 30px; }
+    .moment canvas { height: 200px; }
+    .moment .hz { top: 108px; }
+    .moment .r { right: 0; }
+    .s4 { padding-right: 18px; }
+    .held { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="/public/brand/schedule-knockout.svg" alt="" />
+  <span class="mono">Schedule</span>
+  <span class="clock mono" id="clock"></span>
+</header>
+<main id="main"></main>
+<footer class="foot credit mono"><a class="sweep" href="https://theor.net">theor.net</a><button data-theme-toggle class="mono"></button></footer>
+<script type="module">
+import { CONFIG, GUEST as G, NOW, DAY_NAMES, SHORT_MONTHS, dateStr, addDays, todayUTC, hhmm, fmtMin, busyFor, PICK, dayLabel } from "../shared/sample.js";
+import { sunAlt, light, THEO, GUEST, localHM, offsetLabel, isoWeekLabel, dither, cssVar, setupTheme } from "../shared/lib.js";
+
+setupTheme();
+const step = new URLSearchParams(location.search).get("step") || "date";
+const main = document.getElementById("main");
+const S = hhmm(CONFIG.workingHoursStart), E = hhmm(CONFIG.workingHoursEnd);
+const mobile = matchMedia("(max-width: 760px)").matches;
+const C = { sun: cssVar("--sun"), sun2: cssVar("--sun-2"), green: cssVar("--accent-hi"), fill: cssVar("--accent"), ink4: cssVar("--ink-4"), ink: cssVar("--ink") };
+const base = (ds) => Date.parse(ds + "T00:00:00Z");
+const today = todayUTC();
+const nowM = (NOW - +today) / 60000;
+document.getElementById("clock").innerHTML = `<span>${DAY_NAMES[today.getUTCDay()]} ${today.getUTCDate()} ${SHORT_MONTHS[today.getUTCMonth()]} · </span><span>${isoWeekLabel(dateStr(today)).slice(0, 8)} · </span><span><b>${fmtMin(Math.floor(nowM))}</b> UTC</span>`;
+const isFree = (ds, m) => { const t = base(ds) + m * 60000; return t >= NOW && m >= S && m < E && CONFIG.workingDays.includes(new Date(t).getUTCDay()) && !busyFor(ds).some((b) => t >= b.start && t < b.end); };
+const isBusy = (ds, m) => { const t = base(ds) + m * 60000; return busyFor(ds).some((b) => t >= b.start && t < b.end); };
+const altAt = (p, ds, m) => sunAlt(base(ds) + m * 60000, p.lat, p.lon);
+const deg = (a) => (a < 0 ? "\u2212" : "") + Math.abs(Math.round(a)) + "\u00b0";
+const h = (s) => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstChild; };
+
+/* ---------------- Step 1 ---------------- */
+function stepDate() {
+  const el = h(`<section class="s1">
+    <div><h1 class="display">Find a time<br>with Theo.</h1>
+      <p class="lede">A video call, 15 to 60 minutes.</p>
+      <p class="howto mono"><span><i style="background:${C.green}"></i>Open for booking</span><br><span><i style="background:repeating-linear-gradient(90deg,${C.sun} 0 1px,transparent 1px 3px)"></i>Daylight · top Theo, bottom you</span></p></div>
+    <div class="chart"><div class="axis mono" id="axis"></div><div class="rows" id="rows"></div></div></section>`);
+  main.append(el);
+  const axis = el.querySelector("#axis");
+  for (const hr of [0, 6, 12, 18]) axis.append(h(`<span style="left:${hr / 24 * 100}%">${String(hr).padStart(2, "0")}</span>`));
+  axis.append(h(`<span class="open" style="left:${S / 1440 * 100}%;width:${(E - S) / 1440 * 100}%;transform:none"><em>Theo's hours · 10–22 UTC</em></span>`));
+  const rows = el.querySelector("#rows");
+  for (let i = 0; i < (mobile ? 15 : 19); i++) {
+    const d = addDays(today, i), ds = dateStr(d), wd = d.getUTCDay();
+    const work = CONFIG.workingDays.includes(wd);
+    let open = 0; for (let m = S; m < E; m += 15) if (isFree(ds, m)) open++;
+    const full = work && !open;
+    const pickable = work && !full;
+    const row = h(`<div class="row ${work ? "" : "we"} ${full ? "full" : ""}" ${pickable ? 'role="button" tabindex="0"' : 'aria-disabled="true"'} aria-label="${dayLabel(ds)}${full ? ", full" : ""}" style="cursor:${pickable ? "pointer" : "default"}"><span class="lbl mono">${DAY_NAMES[wd].slice(0, work ? 3 : 2)} ${d.getUTCDate()}</span><canvas></canvas>${full ? `<span class="tag mono" style="left:calc(${mobile ? 52 : 74}px + (100% - ${mobile ? 52 : 74}px) * ${S / 1440})">Full</span>` : ""}</div>`);
+    if (pickable) { row.addEventListener("click", () => go("time")); row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go("time"); }); }
+    rows.append(row);
+    const cv = row.querySelector("canvas");
+    requestAnimationFrame(() => {
+      dither(cv, (u, v) => {
+        const m = u * 1440;
+        const p = v < 0.5 ? THEO : GUEST;
+        let L = light(altAt(p, ds, m)) * (work ? 0.62 : 0.5);
+        if (work && Math.abs(v - 0.5) < 0.2 && m >= S && m < E) {
+          if (isFree(ds, m)) return { v: 1, c: C.green };
+          if (isBusy(ds, m)) return { v: 0.5, c: C.ink4 };
+        }
+        if (L < 0.03) return { v: Math.abs(v - 0.5) < 0.08 ? 0.5 : 0, c: C.ink4 }; // night: a faint baseline
+        return { v: L, c: C.sun };
+      }, { cell: work ? 3 : 2 });
+      if (i === 0) row.append(h(`<span class="now" style="left:calc(${mobile ? 52 : 74}px + (100% - ${mobile ? 52 : 74}px) * ${nowM / 1440})"></span>`));
+    });
+  }
+}
+
+/* ---------------- Step 2 ---------------- */
+function stepTime(selected = true) {
+  if (mobile) return stepTimeVertical();
+  const ds = PICK.date;
+  const prev = dayLabel(dateStr(addDays(new Date(ds + "T00:00:00Z"), -1))), next = dayLabel(dateStr(addDays(new Date(ds + "T00:00:00Z"), 1)));
+  const el = h(`<section class="s2">
+    <a class="back mono sweep" href="?step=date">&lt; All days</a>
+    <div class="dayhead"><h1 class="display">${dayLabel(ds)}</h1><div class="meta mono">${isoWeekLabel(ds)}<br><a class="sweep" href="#">&lt; ${prev.slice(0, 6)}</a> &nbsp; <a class="sweep" href="#">${next.slice(0, 6)} &gt;</a></div></div>
+    <div class="instrument" id="ins"></div>
+    <div class="commit"><div class="t" id="t"></div><a class="flood" href="?step=form">Continue <span class="arr">→</span></a></div></section>`);
+  main.append(el);
+  const ins = el.querySelector("#ins");
+  const tOff = offsetLabel(base(ds) + 12 * 3600e3, THEO.tz), gOff = offsetLabel(base(ds) + 12 * 3600e3, GUEST.tz);
+  const hourRow = (p, cls = "") => {
+    const r = h(`<div class="hrs mono ${cls}"></div>`);
+    for (let m = S; m <= E; m += 60) {
+      if (mobile && (m - S) % 120) continue;
+      const lab = p ? localHM(base(ds) + m * 60000, p.tz).slice(0, 2) : fmtMin(m).slice(0, 2);
+      r.append(h(`<span style="left:${(m - S) / (E - S) * 100}%">${lab}</span>`));
+    }
+    return r;
+  };
+  const whoT = h(`<div class="hrs mono" style="height:20px"><span class="who" style="transform:none">Theo · ${THEO.city} ${tOff}</span></div>`);
+  const whoG = h(`<div class="hrs mono" style="height:20px;margin-top:4px"><span class="who" style="transform:none">You · ${GUEST.city} ${gOff}</span></div>`);
+  ins.append(whoT, hourRow(THEO), h(`<canvas class="sky" id="skyT"></canvas>`), h(`<canvas class="track" id="track" tabindex="0" role="slider" aria-label="Start time, UTC" aria-valuemin="${S}" aria-valuemax="${E - 15}"></canvas>`), hourRow(null, "utc"), h(`<canvas class="sky" id="skyG"></canvas>`), hourRow(GUEST), whoG);
+  const sel = h(`<div class="sel"><div class="beam"></div><div class="slab"></div><div class="read mono" id="rT"></div><div class="read mono" id="rG"></div></div>`);
+  ins.append(sel);
+  let start = PICK.startMin, dur = PICK.duration, has = selected;
+  function draw() {
+    const skyT = ins.querySelector("#skyT"), skyG = ins.querySelector("#skyG"), track = ins.querySelector("#track");
+    const mm = (u) => S + u * (E - S);
+    dither(skyT, (u, v) => ({ v: Math.max(0.035, light(altAt(THEO, ds, mm(u))) * (0.25 + 0.6 * v)), c: C.sun }), { cell: 3 });
+    dither(skyG, (u, v) => ({ v: Math.max(0.035, light(altAt(GUEST, ds, mm(u))) * (0.25 + 0.6 * (1 - v))), c: C.sun }), { cell: 3 });
+    dither(track, (u, v, i, j) => {
+      const m = mm(u);
+      if (isFree(ds, m)) return { v: 0.34 + 0.12 * Math.sin(u * 40 + v * 3), c: C.green };
+      if (isBusy(ds, m) && Math.abs(v - 0.5) < 0.012) return { v: 1, c: C.ink4 };
+      return 0;
+    }, { cell: 3 });
+  }
+  function place() {
+    const tr = ins.querySelector("#track"), skyT = ins.querySelector("#skyT"), skyG = ins.querySelector("#skyG");
+    const W = tr.clientWidth, x0 = (start - S) / (E - S) * W, w = dur / (E - S) * W;
+    const top = skyT.offsetTop, bottom = skyG.offsetTop + skyG.offsetHeight;
+    sel.style.cssText = `left:${x0}px;width:${w}px;top:${top}px;height:${bottom - top}px;display:${has ? "block" : "none"}`;
+    sel.querySelector(".slab").style.cssText = `left:0;right:0;top:${tr.offsetTop - top}px;height:${tr.offsetHeight}px`;
+    sel.querySelector(".slab").innerHTML = mobile ? "" : `${fmtMin(start)}<small>${dur} min</small>`;
+    const t = base(ds) + start * 60000;
+    const rT = sel.querySelector("#rT"), rG = sel.querySelector("#rG");
+    rT.innerHTML = `${localHM(t, THEO.tz)} ${tOff.slice(0, 3)} · sun <b>${deg(altAt(THEO, ds, start))}</b>`;
+    rG.innerHTML = `${localHM(t, GUEST.tz)} ${gOff.slice(0, 3)} · sun <b>${deg(altAt(GUEST, ds, start))}</b>`;
+    const side = x0 + w > W - 220 ? "left:auto;right:0" : "left:0;right:auto";
+    rT.style.cssText = `top:-41px;${side}`;
+    rG.style.cssText = `bottom:-41px;${side}`;
+    tr.setAttribute("aria-valuenow", start);
+    tr.setAttribute("aria-valuetext", `${fmtMin(start)} to ${fmtMin(start + dur)} UTC`);
+    document.getElementById("t").innerHTML = has ? `${fmtMin(start)}–${fmtMin(start + dur)} <span style="font-size:.45em;color:var(--ink-3)">UTC</span><small>${dur} min · drag sideways to resize</small>` : `<span style="color:var(--ink-3)">Drag across the green</span><small>15–60 min · tap for 15</small>`;
+  }
+  const fits = (a, d) => { for (let m = a; m < a + d; m += 15) if (!isFree(ds, m)) return false; return a + d <= E; };
+  requestAnimationFrame(() => {
+    draw(); place();
+    const tr = ins.querySelector("#track");
+    const slotAt = (e) => { const r = tr.getBoundingClientRect(); return S + Math.max(0, Math.min(47, Math.floor((e.clientX - r.left) / r.width * 48))) * 15; };
+    let anchor = null;
+    tr.addEventListener("pointerdown", (e) => { const m = slotAt(e); if (!fits(m, 15)) return; anchor = m; start = m; dur = 15; has = true; tr.setPointerCapture(e.pointerId); place(); });
+    tr.addEventListener("pointermove", (e) => { if (anchor === null) return; const m = slotAt(e); const a = Math.min(anchor, m), b = Math.max(anchor, m) + 15; if (b - a <= 60 && fits(a, b - a)) { start = a; dur = b - a; place(); } });
+    tr.addEventListener("pointerup", () => (anchor = null));
+    tr.addEventListener("keydown", (e) => {
+      const k = e.key; let s = start, d = dur;
+      if (k === "ArrowRight" || k === "ArrowLeft") { if (e.shiftKey) d += k === "ArrowRight" ? 15 : -15; else s += k === "ArrowRight" ? 15 : -15; }
+      else return;
+      e.preventDefault();
+      d = Math.max(15, Math.min(60, d));
+      while (s >= S && s + d <= E && !fits(s, d)) s += k === "ArrowRight" ? 15 : -15;
+      if (s >= S && s + d <= E) { start = s; dur = d; has = true; place(); }
+    });
+  });
+}
+
+/* Mobile: the same instrument, time running downward (15px per 15 min). */
+function stepTimeVertical() {
+  const ds = PICK.date;
+  let start = PICK.startMin, dur = PICK.duration;
+  const tOff = offsetLabel(base(ds) + 43200e3, THEO.tz), gOff = offsetLabel(base(ds) + 43200e3, GUEST.tz);
+  const el = h(`<section class="s2">
+    <a class="back mono sweep" href="?step=date">&lt; All days</a>
+    <div class="dayhead"><h1 class="display">${dayLabel(ds)}</h1><div class="meta mono">${isoWeekLabel(ds)} &nbsp; <a class="sweep" href="#">&lt; Mon</a> &nbsp; <a class="sweep" href="#">Wed &gt;</a></div></div>
+    <div class="vins" id="v"><div class="heads mono"><span>Theo ${tOff.slice(0, 3)}</span><span>UTC</span><span>You ${gOff.slice(0, 3)}</span></div>
+      <div class="lab mono" id="lt"></div><canvas id="skyT"></canvas><canvas id="track" tabindex="0" role="slider" aria-label="Start time, UTC"></canvas><div class="lab mono utc" id="lu"></div><canvas id="skyG"></canvas><div class="lab mono" id="lg"></div>
+      <div class="vsel" id="vs"><i></i><span></span></div></div>
+    <div class="commit"><div class="t" id="t"></div><a class="flood" href="?step=form">Continue <span class="arr">→</span></a></div></section>`);
+  main.append(el);
+  const v = el.querySelector("#v"), H = 720;
+  for (const [id, p] of [["lt", THEO], ["lu", null], ["lg", GUEST]]) {
+    const c = v.querySelector("#" + id); c.style.height = H + "px";
+    for (let m = S; m < E; m += 60) c.append(h(`<span style="top:${(m - S) / (E - S) * H}px">${p ? localHM(base(ds) + m * 60000, p.tz).slice(0, 2) : fmtMin(m).slice(0, 2)}</span>`));
+  }
+  const place = () => {
+    const vs = v.querySelector("#vs"), top = v.querySelector("#track").offsetTop;
+    vs.style.top = top + (start - S) / (E - S) * H + "px"; vs.style.height = dur / (E - S) * H + "px";
+    vs.querySelector("span").textContent = fmtMin(start);
+    document.getElementById("t").innerHTML = `${fmtMin(start)}–${fmtMin(start + dur)} <span style="font-size:.55em;color:var(--ink-3)">UTC</span><small>${dur} min · Theo ${localHM(base(ds) + start * 60000, THEO.tz)} · you ${localHM(base(ds) + start * 60000, GUEST.tz)}</small>`;
+  };
+  requestAnimationFrame(() => {
+    const mm = (t) => S + t * (E - S);
+    dither(v.querySelector("#skyT"), (u, t) => ({ v: Math.max(0.035, light(altAt(THEO, ds, mm(t))) * (0.25 + 0.6 * u)), c: C.sun }), { cell: 3 });
+    dither(v.querySelector("#skyG"), (u, t) => ({ v: Math.max(0.035, light(altAt(GUEST, ds, mm(t))) * (0.25 + 0.6 * (1 - u))), c: C.sun }), { cell: 3 });
+    dither(v.querySelector("#track"), (u, t) => { const m = mm(t); if (isFree(ds, m)) return { v: 0.36, c: C.green }; if (isBusy(ds, m) && Math.abs(u - 0.5) < 0.02) return { v: 1, c: C.ink4 }; return 0; }, { cell: 3 });
+    place();
+  });
+}
+
+/* ---------------- Step 3 ---------------- */
+function stepForm() {
+  const end = PICK.startMin + PICK.duration;
+  main.append(h(`<section class="s3">
+    <div><a class="back mono sweep" href="?step=time">&lt; Change time</a><h1 class="display" style="margin-top:22px">${dayLabel(PICK.date)}<br>${fmtMin(PICK.startMin)}<span style="color:var(--ink-3)"> UTC</span></h1>
+      <p class="meta mono">${PICK.duration} min · until ${fmtMin(end)} UTC<br>${isoWeekLabel(PICK.date)}</p></div>
+    <form class="sentence" onsubmit="location.search='?step=done&theme='+document.documentElement.dataset.theme;return false">
+      <label>My name is <input value="${G.name}" autocomplete="name" aria-label="Name" required /></label>,<br>
+      <label>send the invite to <input type="email" value="${G.email}" autocomplete="email" aria-label="Email" required /></label>.<br>
+      <label>We'll talk about <input value="the Relay wakeup adapters" aria-label="Notes (optional)" /> <span class="opt">optional</span></label>
+      <div><button class="flood" type="submit">Book ${dayLabel(PICK.date).slice(0, 6)}, ${fmtMin(PICK.startMin)} UTC <span class="arr">→</span></button></div>
+    </form></section>`));
+  // The chosen minutes, held at the foot of the page across both skies.
+  const held = h(`<div class="held"><span class="k mono">Held · not booked yet</span><canvas></canvas></div>`);
+  main.style.minHeight = "620px"; main.append(held);
+  requestAnimationFrame(() => dither(held.querySelector("canvas"), (u, v) => {
+    const m = u * 1440;
+    if (m >= PICK.startMin && m < end) return { v: 1, c: C.green };
+    const p = v < 0.5 ? THEO : GUEST;
+    return { v: light(altAt(p, PICK.date, m)) * 0.5, c: C.sun };
+  }, { cell: 3 }));
+}
+
+/* ---------------- Step 4 ---------------- */
+function stepDone() {
+  const ds = PICK.date, end = PICK.startMin + PICK.duration, t = base(ds) + PICK.startMin * 60000;
+  const el = h(`<section class="s4">
+    <div><h1 class="display">Booked.</h1>
+      <div class="when">${dayLabel(ds)}, ${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC</div>
+      <div class="iso mono">${ds}T${fmtMin(PICK.startMin)}Z/PT${PICK.duration}M</div>
+      <p>The invite is on its way to ${G.email}. The call link is in it.</p>
+      <div class="links"><a class="sweep" href="#">Reschedule or cancel</a></div></div>
+    <div class="moment"><div class="r mono" style="top:-12px"><span>Theo's sky · ${THEO.city}</span><b>${localHM(t, THEO.tz)} · sun ${deg(altAt(THEO, ds, PICK.startMin))}</b></div><canvas></canvas><div class="hz"><span class="mono">Horizon</span></div><div class="ax mono">${[0, 6, 12, 18].map((x) => `<span style="left:${x / 24 * 100}%">${String(x).padStart(2, "0")}</span>`).join("")}</div><div class="r mono" style="bottom:-22px"><span>Your sky · ${GUEST.city}</span><b>${localHM(t, GUEST.tz)} · sun ${deg(altAt(GUEST, ds, PICK.startMin))}</b></div></div></section>`);
+  main.append(el);
+  requestAnimationFrame(() => dither(el.querySelector("canvas"), (u, v) => {
+    // The whole day in both skies; the booked minutes stand as a green column.
+    const m = u * 1440;
+    if (m >= PICK.startMin && m < end) return { v: 1, c: C.green };
+    // Sky above the horizon is Theo's, mirrored below is yours; height = sun altitude.
+    const p = v < 0.5 ? THEO : GUEST;
+    const alt = altAt(p, ds, m);
+    const reach = Math.max(0, alt) / 60; // fraction of the half-height the sun climbs
+    const edge = v < 0.5 ? 0.5 - v : v - 0.5;
+    if (edge * 2 < reach) return { v: 0.75 - edge, c: C.sun };
+    return { v: light(alt) * 0.12, c: C.sun2 };
+  }, { cell: 3 }));
+}
+
+function go(s) { const u = new URL(location.href); u.searchParams.set("step", s); location.href = u; }
+({ date: stepDate, time: () => stepTime(true), form: stepForm, done: stepDone })[step]();
+</script>
+</body>
+</html>
