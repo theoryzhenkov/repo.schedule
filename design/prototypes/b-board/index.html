@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Schedule · Theo Ryzhenkov</title>
+<link rel="stylesheet" href="../shared/base.css" />
+<style>
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 14px; padding: 16px 32px; border-bottom: 1px solid var(--rule); }
+  .bar img { width: 26px; height: 26px; }
+  .bar .name { font-size: 16px; font-weight: 500; }
+  .bar .tag { font-size: 11px; color: var(--ink-3); }
+  .bar .meta { margin-left: auto; display: flex; gap: 22px; font-size: 11px; color: var(--ink-3); }
+  .bar .meta b { color: var(--ink-2); font-weight: 400; }
+
+  /* Day ribbon: each day shows its free hours as 12 ticks. */
+  .ribbon { display: flex; gap: 0; padding: 0 32px; border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; }
+  .d { flex: 0 0 auto; width: 64px; padding: 12px 8px 10px; border-right: 1px solid var(--rule); cursor: pointer; position: relative; }
+  .d:first-child { border-left: 1px solid var(--rule); }
+  .d .w { font-size: 11px; color: var(--ink-3); }
+  .d .n { font-size: 20px; font-weight: 500; line-height: 1.2; margin: 2px 0 8px; }
+  .d .ticks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
+  .d .ticks i { height: 4px; background: var(--busy-dot); opacity: .5; }
+  .d .ticks i.f { background: var(--accent-ink); opacity: 1; }
+  .d.wk { width: 36px; }
+  .d.wk .n { color: var(--ink-3); font-size: 15px; margin-top: 6px; }
+  .d.wk .w { opacity: .6; }
+  .d.off .n { color: var(--ink-3); }
+  .d.in { background: var(--bg-raise); }
+  .d.in::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent-ink); }
+  .d:hover .n { color: var(--accent-ink); }
+  .d.month { width: auto; padding: 12px 12px 0 0; border: none; cursor: default; }
+  .d.month .n { font-size: 11px; color: var(--ink-3); font-family: var(--mono); -webkit-font-smoothing: none; writing-mode: vertical-rl; transform: rotate(180deg); text-transform: uppercase; }
+
+  .main { flex: 1; display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+  .board { padding: 18px 32px 18px; min-width: 0; }
+  .board-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 11px; color: var(--ink-3); }
+  .board-head .arrows { display: flex; gap: 6px; }
+  .board-head .arrows button { width: 28px; height: 28px; background: none; border: 1px solid var(--rule-2); color: var(--ink-2); cursor: pointer; font-family: var(--mono); }
+  .tl { display: grid; grid-template-columns: 48px repeat(3, 1fr); user-select: none; }
+  .colhead { height: 34px; display: flex; align-items: baseline; gap: 6px; padding: 0 10px; }
+  .colhead b { font-size: 14px; font-weight: 500; }
+  .colhead span { font-size: 11px; color: var(--ink-3); }
+  .colhead.cur b { color: var(--accent-ink); }
+  .gut .h { height: 44px; font-size: 11px; color: var(--ink-3); text-align: right; padding: 0 8px 0 0; line-height: 1; }
+  .col { position: relative; margin-right: 6px; background: var(--bg-raise); }
+  .col .hr { height: 44px; border-top: 1px solid var(--rule); }
+  .col .hr:first-child { border-top-color: var(--rule-2); }
+  /* Busy time as an ordered-dither field: reads as "not yours" without a label. */
+  .busy { position: absolute; left: 0; right: 0; background-color: var(--bg);
+    background-image: radial-gradient(var(--busy-dot) 0.8px, transparent 1px), radial-gradient(var(--busy-dot) 0.8px, transparent 1px);
+    background-size: 4px 4px; background-position: 0 0, 2px 2px; border-top: 1px solid var(--rule-2); border-bottom: 1px solid var(--rule-2); }
+  .past { position: absolute; left: 0; right: 0; top: 0; background: var(--bg); opacity: .8; }
+  .selbox { position: absolute; left: -1px; right: -1px; background: var(--accent); color: var(--on-accent); padding: 5px 9px; box-shadow: inset 0 0 0 1px var(--accent-ink); display: flex; justify-content: space-between; align-items: baseline; }
+  .selbox b { font-weight: 500; font-size: 13px; }
+  .selbox span { font-size: 11px; opacity: .85; }
+  .ghost { position: absolute; left: 0; right: 0; border: 1px dashed var(--accent-ink); opacity: .6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--accent-ink); }
+
+  /* Side panel */
+  .panel { border-left: 1px solid var(--rule); padding: 22px 28px; display: flex; flex-direction: column; }
+  .panel .k { font-size: 11px; color: var(--ink-3); margin-bottom: 10px; }
+  .panel h2 { font-size: 26px; line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; }
+  .panel .echo { font-size: 13px; color: var(--ink-3); margin: 6px 0 22px; }
+  .panel .empty { color: var(--ink-2); font-size: 15px; margin-bottom: 26px; max-width: 30ch; }
+  .scale { margin-top: 6px; }
+  .scale .r { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 11px; color: var(--ink-3); }
+  .scale .r i { height: 10px; background: var(--accent-wash); border-left: 2px solid var(--accent-ink); }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 11px; color: var(--ink-3); margin-bottom: 6px; }
+  .field input, .field textarea { width: 100%; background: transparent; border: none; border-bottom: 1px solid var(--rule-2); color: var(--ink); font: 16px/1.4 var(--sans); padding: 6px 0 8px; border-radius: 0; }
+  .field textarea { min-height: 64px; resize: vertical; }
+  .field input:focus, .field textarea:focus { outline: none; border-bottom-color: var(--accent-ink); }
+  .panel .key { margin-top: 12px; align-self: flex-start; }
+  .panel .m-only { display: none; }
+  .panel .small { font-size: 12px; color: var(--ink-3); margin-top: 14px; }
+  .booked { font-size: 11px; color: var(--accent-ink); display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .booked::before { content: ""; width: 8px; height: 8px; background: var(--accent-ink); }
+  .panel p { color: var(--ink-2); font-size: 15px; margin-bottom: 10px; }
+  .panel a.link { color: var(--ink); font-size: 15px; text-underline-offset: 4px; text-decoration-color: var(--rule-2); }
+
+  footer { display: flex; justify-content: space-between; padding: 12px 32px; border-top: 1px solid var(--rule); font-size: 11px; color: var(--ink-3); }
+  footer a { color: var(--ink-3); text-decoration: none; }
+  footer button { background: none; border: none; color: var(--ink-3); font-size: 11px; cursor: pointer; }
+
+  @media (max-width: 760px) {
+    .bar { padding: 12px 16px; gap: 10px; }
+    .bar .meta { display: none; }
+    .ribbon { padding: 0 16px; }
+    .d { width: 56px; }
+    .main { display: block; }
+    .board { padding: 12px 10px 120px 6px; }
+    .board-head { padding-left: 10px; }
+    .tl { grid-template-columns: 38px repeat(3, 1fr); }
+    .colhead { padding: 0 4px; flex-direction: column; gap: 0; height: 40px; }
+    .col { margin-right: 4px; }
+    .gut .h { padding-right: 5px; }
+    .selbox { flex-direction: column; padding: 3px 5px; }
+    .selbox span { display: none; }
+    .panel { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg-raise); border-left: none; border-top: 2px solid var(--accent-ink); padding: 16px 18px 20px; max-height: 78vh; overflow: auto; z-index: 5; }
+    .panel h2 { font-size: 21px; }
+    .panel .echo { margin-bottom: 14px; }
+    .panel.idle .scale { display: none; }
+    .panel.compact .field, .panel.compact .d-only { display: none; }
+    .panel.compact h2 { font-size: 18px; }
+    .panel.compact .echo { margin-bottom: 10px; }
+    .panel .m-only { display: inline-block; }
+    .panel.idle .empty { margin-bottom: 0; font-size: 14px; }
+    footer { padding: 12px 16px 100px; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <img src="/public/brand/schedule-knockout.svg" alt="" />
+  <span class="name">Theo Ryzhenkov</span><span class="tag mono">Schedule</span>
+  <span class="meta mono"><span>Length <b>15–60 min</b></span><span>Zone <b>UTC</b></span><span>Call <b>video link</b></span></span>
+</header>
+<nav class="ribbon" id="ribbon"></nav>
+<div class="main">
+  <section class="board" id="board"></section>
+  <aside class="panel" id="panel"></aside>
+</div>
+<footer class="mono"><a href="https://theor.net">theor.net</a><button class="mono" id="theme">Light</button></footer>
+<script type="module">
+import { CONFIG, GUEST, NOW, DAY_NAMES, SHORT_MONTHS, dateStr, addDays, todayUTC, hhmm, fmtMin, busyFor, PICK, dayLabel, localEcho, params } from "../shared/sample.js";
+const { step, theme } = params();
+document.getElementById("theme").textContent = theme === "dark" ? "Light" : "Dark";
+const S = hhmm(CONFIG.workingHoursStart), E = hhmm(CONFIG.workingHoursEnd), H = 44;
+const end = PICK.startMin + PICK.duration;
+const d0 = addDays(new Date(PICK.date + "T00:00:00Z"), -1);
+const inWin = (ds) => ds >= dateStr(d0) && ds <= dateStr(addDays(d0, 2));
+
+// Ribbon
+let rib = "";
+const t = todayUTC();
+for (let i = 0; i <= 18; i++) {
+  const d = addDays(t, i), ds = dateStr(d), wd = d.getUTCDay();
+  if (d.getUTCDate() === 1) rib += `<div class="d month"><span class="n">${SHORT_MONTHS[d.getUTCMonth()]}</span></div>`;
+  const work = CONFIG.workingDays.includes(wd);
+  if (!work) { rib += `<div class="d wk off"><div class="w mono">${DAY_NAMES[wd].slice(0, 2)}</div><div class="n">${d.getUTCDate()}</div></div>`; continue; }
+  let ticks = "";
+  const base = Date.parse(ds + "T00:00:00Z");
+  for (let m = S; m < E; m += 120) {
+    const a = base + m * 60000, b = a + 120 * 60000;
+    const busy = busyFor(ds).reduce((acc, x) => acc + Math.max(0, Math.min(b, x.end) - Math.max(a, x.start)), 0);
+    ticks += `<i class="${busy < 60 * 60000 && a >= NOW ? "f" : ""}"></i>`;
+  }
+  rib += `<div class="d ${inWin(ds) ? "in" : ""}"><div class="w mono">${DAY_NAMES[wd]}</div><div class="n">${d.getUTCDate()}</div><div class="ticks">${ticks}</div></div>`;
+}
+document.getElementById("ribbon").innerHTML = rib;
+
+// Board
+const selected = step !== "date";
+let gut = `<div class="gut"><div class="colhead"></div>`;
+for (let m = S; m < E; m += 60) gut += `<div class="h mono">${fmtMin(m)}</div>`;
+gut += `</div>`;
+let cols = "";
+for (let c = 0; c < 3; c++) {
+  const ds = dateStr(addDays(d0, c)), dd = new Date(ds + "T00:00:00Z"), base = Date.parse(ds + "T00:00:00Z");
+  let inner = "";
+  for (let m = S; m < E; m += 60) inner += `<div class="hr"></div>`;
+  for (const b of busyFor(ds)) {
+    const a = Math.max((b.start - base) / 60000, S), z = Math.min((b.end - base) / 60000, E);
+    if (z > a) inner += `<div class="busy" style="top:${(a - S) / 60 * H}px;height:${(z - a) / 60 * H}px"></div>`;
+  }
+  if (selected && ds === PICK.date) inner += `<div class="selbox" style="top:${(PICK.startMin - S) / 60 * H}px;height:${PICK.duration / 60 * H}px"><b>${fmtMin(PICK.startMin)}–${fmtMin(end)}</b><span class="mono">${PICK.duration} min</span></div>`;
+  if (!selected && ds === PICK.date) inner += `<div class="ghost mono" style="top:${(PICK.startMin - S) / 60 * H}px;height:${30 / 60 * H}px">drag</div>`;
+  cols += `<div><div class="colhead ${ds === PICK.date && selected ? "cur" : ""}"><b>${DAY_NAMES[dd.getUTCDay()]} ${dd.getUTCDate()}</b><span class="mono">${SHORT_MONTHS[dd.getUTCMonth()]}</span></div><div class="col" style="height:${(E - S) / 60 * H}px">${inner}</div></div>`;
+}
+document.getElementById("board").innerHTML = `<div class="board-head mono"><span>Free time is clear · dotted is taken</span><span class="arrows"><button>&lt;</button><button>&gt;</button></span></div><div class="tl">${gut}${cols}</div>`;
+
+// Panel
+const panel = document.getElementById("panel");
+const when = `<div class="k mono">Your time</div><h2>${dayLabel(PICK.date)}<br>${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC</h2><div class="echo">${localEcho(PICK.date, PICK.startMin)} · ${PICK.duration} min</div>`;
+const fields = (fill) => `
+  <div class="field"><label class="mono">Name</label><input value="${fill ? GUEST.name : ""}" /></div>
+  <div class="field"><label class="mono">Email</label><input value="${fill ? GUEST.email : ""}" /></div>
+  <div class="field"><label class="mono">About · optional</label><textarea>${fill ? GUEST.notes : ""}</textarea></div>
+  <button class="key d-only">Book this time</button>`;
+if (step === "date") {
+  panel.classList.add("idle");
+  panel.innerHTML = `<div class="k mono">No time picked</div><p class="empty">Drag down any clear stretch. Tap once for 15 minutes.</p>
+  <div class="scale">${[15, 30, 45, 60].map((m) => `<div class="r mono"><span>${m} min</span><i style="width:${m / 60 * 100}%"></i></div>`).join("")}</div>`;
+} else if (step === "time") { panel.classList.add("compact"); panel.innerHTML = when.replace("<br>", ", ") + fields(false) + `<button class="key m-only">Continue</button>`; }
+else if (step === "form") panel.innerHTML = when + fields(true);
+else panel.innerHTML = `<div class="booked mono">Booked</div><h2>${dayLabel(PICK.date)}<br>${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC</h2><div class="echo">${localEcho(PICK.date, PICK.startMin)}</div><p>The invite with the call link is on its way to ${GUEST.email}.</p><a class="link" href="#">Reschedule or cancel</a>`;
+</script>
+</body>
+</html>

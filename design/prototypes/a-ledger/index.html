@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Schedule · Theo Ryzhenkov</title>
+<link rel="stylesheet" href="../shared/base.css" />
+<style>
+  .page { max-width: 1120px; margin: 0 auto; padding: 40px 40px 24px; min-height: 100vh; display: grid; grid-template-columns: 300px 1fr; grid-template-rows: 1fr auto; column-gap: 72px; }
+  /* Ledger column */
+  .ledger { position: sticky; top: 40px; align-self: start; }
+  .ident { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
+  .ident img { width: 32px; height: 32px; display: block; }
+  .ident .mono { font-size: 12px; color: var(--ink-2); }
+  .who { font-size: 30px; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; margin-bottom: 8px; }
+  .lede { color: var(--ink-2); font-size: 15px; margin-bottom: 28px; max-width: 28ch; }
+  .rows { border-top: 1px solid var(--rule); }
+  .row { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--rule); }
+  .row .k { font-size: 11px; color: var(--ink-3); }
+  .row .v { font-size: 15px; color: var(--ink); }
+  .row .v.empty { color: var(--ink-3); }
+  .row.now .k { color: var(--accent-ink); }
+  .row.now .k::before { content: ""; display: inline-block; width: 6px; height: 6px; background: var(--accent-ink); margin-right: 7px; vertical-align: 1px; }
+  .row .sub { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+
+  /* Work column */
+  .work { min-width: 0; }
+  .work-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 18px; min-height: 28px; }
+  .work-head h2 { font-size: 12px; font-weight: 400; color: var(--ink-2); }
+  .nav { display: flex; gap: 2px; align-items: center; }
+  .nav .lbl { font-size: 16px; font-weight: 500; margin: 0 14px; min-width: 9ch; text-align: center; }
+  .nav button { width: 32px; height: 32px; background: none; border: 1px solid var(--rule-2); color: var(--ink-2); cursor: pointer; font-family: var(--mono); }
+  .nav button:hover { color: var(--ink); border-color: var(--ink-2); }
+  .nav button:disabled { opacity: .35; cursor: default; }
+  .back { font-size: 12px; color: var(--ink-3); text-decoration: none; display: inline-block; margin-bottom: 14px; }
+  .back:hover { color: var(--ink); }
+
+  /* Month */
+  .month { display: grid; grid-template-columns: repeat(7, 1fr); border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
+  .month .dow { font-size: 11px; color: var(--ink-3); padding: 10px 12px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .day { height: 82px; padding: 10px 12px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); position: relative; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; }
+  .day .n { font-size: 17px; font-weight: 500; }
+  .day .free { font-size: 11px; color: var(--ink-3); }
+  .day .bar { height: 3px; background: var(--rule); position: relative; }
+  .day .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent-ink); }
+  .day:hover { background: var(--bg-raise); }
+  .day:hover .n { color: var(--accent-ink); }
+  .day.off { cursor: default; }
+  .day.off .n { color: var(--ink-3); opacity: .55; font-weight: 400; }
+  .day.off:hover { background: none; }
+  .day.blank { cursor: default; }
+  .day.today .n::after { content: "TODAY"; font-family: var(--mono); font-size: 11px; color: var(--ink-3); margin-left: 8px; -webkit-font-smoothing: none; vertical-align: 2px; }
+  .day.sel { background: var(--accent-wash); }
+  .day.sel .n { color: var(--accent-ink); }
+
+  /* Timeline */
+  .tl { border: 1px solid var(--rule); display: grid; grid-template-columns: 56px repeat(3, 1fr); user-select: none; }
+  .tl .colhead { height: 44px; border-bottom: 1px solid var(--rule); padding: 8px 12px; display: flex; align-items: baseline; gap: 8px; }
+  .tl .colhead b { font-weight: 500; font-size: 15px; }
+  .tl .colhead span { font-size: 11px; color: var(--ink-3); }
+  .tl .colhead.cur b { color: var(--accent-ink); }
+  .gut { border-right: 1px solid var(--rule); }
+  .gut .h { height: 48px; font-size: 11px; color: var(--ink-3); text-align: right; padding: 4px 8px 0 0; }
+  .col { position: relative; border-right: 1px solid var(--rule); }
+  .col:last-child { border-right: none; }
+  .col .hr { height: 48px; border-top: 1px solid var(--rule); }
+  .col .hr:first-child { border-top: none; }
+  .col .hr::after { content: ""; display: block; height: 24px; border-bottom: 1px dashed color-mix(in srgb, var(--rule) 60%, transparent); }
+  .col .past { position: absolute; left: 0; right: 0; top: 0; background: var(--bg-sunk); opacity: .7; }
+  .busy { position: absolute; left: 4px; right: 4px; background: var(--busy); border-left: 2px solid var(--busy-dot); }
+  .busy span { font-size: 11px; color: var(--ink-3); padding: 4px 6px; display: block; }
+  .selbox { position: absolute; left: 4px; right: 4px; background: var(--accent); color: var(--on-accent); padding: 5px 8px; border: 1px solid var(--accent-ink); display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+  .selbox b { font-weight: 500; font-size: 14px; white-space: nowrap; }
+  .selbox span { font-size: 11px; opacity: .85; white-space: nowrap; }
+  .hint { display: flex; justify-content: space-between; margin-top: 12px; font-size: 11px; color: var(--ink-3); }
+  .legend { display: flex; gap: 16px; align-items: center; }
+  .legend i { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin-right: 6px; }
+
+  /* Form */
+  .form { max-width: 520px; }
+  .field { margin-bottom: 22px; }
+  .field label { display: block; font-size: 11px; color: var(--ink-3); margin-bottom: 8px; }
+  .field input, .field textarea { width: 100%; background: var(--bg-raise); border: 1px solid var(--rule-2); color: var(--ink); font: 16px/1.4 var(--sans); padding: 12px 14px; border-radius: 0; }
+  .field textarea { min-height: 96px; resize: vertical; }
+  .field input:focus, .field textarea:focus { outline: none; border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
+  .actions { display: flex; align-items: center; gap: 18px; margin-top: 30px; }
+  .actions .note { font-size: 13px; color: var(--ink-3); }
+
+  /* Done */
+  .done h3 { font-size: 34px; font-weight: 500; line-height: 1.15; letter-spacing: -0.01em; margin: 6px 0 14px; }
+  .done p { color: var(--ink-2); font-size: 16px; max-width: 48ch; margin-bottom: 10px; }
+  .done .mark { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--accent-ink); }
+  .done .mark::before { content: ""; width: 8px; height: 8px; background: var(--accent-ink); }
+  .done .links { display: flex; gap: 18px; margin-top: 26px; font-size: 15px; }
+  .done .links a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }
+  .done .links a:hover { text-decoration-color: var(--accent-ink); }
+
+  footer { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 11px; color: var(--ink-3); }
+  footer a { color: var(--ink-3); text-decoration: none; }
+  footer a:hover { color: var(--ink); }
+  footer button { background: none; border: none; color: var(--ink-3); cursor: pointer; font-size: 11px; }
+
+  @media (max-width: 760px) {
+    .page { display: block; padding: 20px 18px 18px; }
+    .ledger { position: static; margin-bottom: 22px; }
+    .ident { margin-bottom: 18px; }
+    .who { font-size: 24px; }
+    .lede { margin-bottom: 16px; font-size: 14px; }
+    .rows { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--rule); }
+    .row.m-hide { display: none; }
+    .ident img { width: 26px; height: 26px; }
+    .work-head { flex-direction: column; align-items: stretch; gap: 10px; }
+    .nav { justify-content: space-between; }
+    .selbox { padding: 3px 5px; flex-direction: column; gap: 0; }
+    .selbox b { font-size: 12px; }
+    .selbox span { display: none; }
+    .row { grid-template-columns: 1fr; gap: 2px; padding: 8px 0; }
+    .row:nth-child(odd) { padding-right: 10px; }
+    .row .v { font-size: 14px; }
+    .row .sub { display: none; }
+    .day { height: 56px; padding: 6px 6px; }
+    .day .n { font-size: 15px; }
+    .day .free { display: none; }
+    .day.today .n::after { display: none; }
+    .month .dow { padding: 8px 6px; }
+    .tl { grid-template-columns: 40px repeat(3, 1fr); }
+    .tl .colhead { padding: 8px 6px; flex-direction: column; gap: 0; height: 52px; }
+    .gut .h { font-size: 11px; padding-right: 5px; }
+    .hint { flex-direction: column; gap: 8px; }
+    .nav .lbl { margin: 0 8px; font-size: 15px; }
+    .done h3 { font-size: 26px; }
+    footer { margin-top: 36px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="ledger">
+    <div class="ident"><img src="/public/brand/schedule-knockout.svg" alt="" /><span class="mono">Schedule</span></div>
+    <h1 class="who">Theo Ryzhenkov</h1>
+    <p class="lede" id="lede">Book a call. 15 to 60 minutes.</p>
+    <div class="rows" id="rows"></div>
+  </aside>
+  <main class="work" id="work"></main>
+  <footer class="mono"><a href="https://theor.net">theor.net</a><button class="mono" id="theme">Light</button></footer>
+</div>
+<script type="module">
+import { CONFIG, GUEST, NOW, MONTHS, DAYS, DAY_NAMES, SHORT_MONTHS, dateStr, addDays, todayUTC, hhmm, fmtMin, busyFor, freeMinutes, PICK, dayLabel, localEcho, params } from "../shared/sample.js";
+const { step, theme } = params();
+document.getElementById("theme").textContent = theme === "dark" ? "Light" : "Dark";
+const $ = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
+const work = document.getElementById("work");
+const end = PICK.startMin + PICK.duration;
+
+function rows() {
+  const have = { date: step !== "date", time: step === "form" || step === "done", you: step === "done" };
+  const cur = { date: "date", time: "time", form: "you", done: "" }[step];
+  const r = (k, key, v, sub) => `<div class="row ${cur === key ? "now" : ""} ${key === "call" || key === "you" ? "m-hide" : ""}"><span class="k mono">${k}</span><span class="v ${v ? "" : "empty"}">${v || "—"}${sub ? `<span class="sub">${sub}</span>` : ""}</span></div>`;
+  document.getElementById("rows").innerHTML =
+    r("Date", "date", have.date ? dayLabel(PICK.date) : "") +
+    r("Time", "time", have.time ? `${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC` : "", have.time ? localEcho(PICK.date, PICK.startMin) + " · " + PICK.duration + " min" : "") +
+    r("Call", "call", "Video link in invite") +
+    r("You", "you", have.you ? GUEST.name : "");
+}
+
+function month() {
+  const t = todayUTC(), y = t.getUTCFullYear(), mo = t.getUTCMonth();
+  const first = new Date(Date.UTC(y, mo, 1)), last = new Date(Date.UTC(y, mo + 1, 0)), max = addDays(t, CONFIG.maxDaysAhead);
+  const total = hhmm(CONFIG.workingHoursEnd) - hhmm(CONFIG.workingHoursStart);
+  let cells = DAYS.map((d) => `<div class="dow mono">${d}</div>`).join("");
+  const lead = (first.getUTCDay() + 6) % 7; // Monday-first
+  cells = ["Mo","Tu","We","Th","Fr","Sa","Su"].map((d) => `<div class="dow mono">${d}</div>`).join("");
+  for (let i = 0; i < lead; i++) cells += `<div class="day blank"></div>`;
+  for (let d = 1; d <= last.getUTCDate(); d++) {
+    const date = new Date(Date.UTC(y, mo, d)), ds = dateStr(date);
+    const off = !CONFIG.workingDays.includes(date.getUTCDay()) || date < t || date > max;
+    const fm = off ? 0 : freeMinutes(ds);
+    const full = !off && fm === 0;
+    const cls = ["day", off || full ? "off" : "", +date === +t ? "today" : ""].join(" ");
+    const info = off ? "" : full ? `<span class="free mono">Full</span>` : `<div><span class="free mono">${Math.round(fm / 60)}h free</span><div class="bar"><i style="width:${(fm / total) * 100}%"></i></div></div>`;
+    cells += `<div class="${cls}"><span class="n">${d}</span>${info}</div>`;
+  }
+  const trail = (7 - ((lead + last.getUTCDate()) % 7)) % 7;
+  for (let i = 0; i < trail; i++) cells += `<div class="day blank"></div>`;
+  work.append($(`<div><div class="work-head"><h2 class="mono">Pick a day</h2><div class="nav"><button disabled>&lt;</button><span class="lbl">${MONTHS[mo]} ${y}</span><button>&gt;</button></div></div><div class="month">${cells}</div><div class="hint mono"><span>All times UTC</span><span>Mon–Fri · 10:00–22:00 UTC</span></div></div>`));
+}
+
+function timeline(selected) {
+  const s = hhmm(CONFIG.workingHoursStart), e = hhmm(CONFIG.workingHoursEnd), H = 48; // px per hour
+  const d0 = addDays(new Date(PICK.date + "T00:00:00Z"), -1);
+  let gut = `<div class="gut"><div class="colhead"></div>`;
+  for (let m = s; m < e; m += 60) gut += `<div class="h mono">${fmtMin(m)}</div>`;
+  gut += `</div>`;
+  let cols = "";
+  for (let c = 0; c < 3; c++) {
+    const ds = dateStr(addDays(d0, c)), dd = new Date(ds + "T00:00:00Z");
+    let inner = "";
+    for (let m = s; m < e; m += 60) inner += `<div class="hr"></div>`;
+    const base = Date.parse(ds + "T00:00:00Z");
+    const pastEnd = Math.min(Math.max((NOW - base) / 60000 - s, 0), e - s);
+    if (pastEnd > 0) inner += `<div class="past" style="height:${pastEnd / 60 * H}px"></div>`;
+    for (const b of busyFor(ds)) {
+      const a = Math.max((b.start - base) / 60000, s), z = Math.min((b.end - base) / 60000, e);
+      if (z <= a) continue;
+      inner += `<div class="busy" style="top:${(a - s) / 60 * H}px;height:${(z - a) / 60 * H}px">${z - a >= 45 ? '<span class="mono">Busy</span>' : ""}</div>`;
+    }
+    if (selected && ds === PICK.date) inner += `<div class="selbox" style="top:${(PICK.startMin - s) / 60 * H}px;height:${PICK.duration / 60 * H}px"><b>${fmtMin(PICK.startMin)}–${fmtMin(end)}</b><span class="mono">${PICK.duration} min</span></div>`;
+    cols += `<div><div class="colhead ${ds === PICK.date ? "cur" : ""}"><b>${DAY_NAMES[dd.getUTCDay()]} ${dd.getUTCDate()}</b><span class="mono">${SHORT_MONTHS[dd.getUTCMonth()]}</span></div><div class="col" style="height:${(e - s) / 60 * H}px">${inner}</div></div>`;
+  }
+  work.append($(`<div><a class="back mono" href="#">&lt; Calendar</a><div class="work-head"><h2 class="mono">Drag across free time</h2><div class="nav"><button>&lt;</button><span class="lbl">${dayLabel(dateStr(d0)).slice(0, 6)} – ${dayLabel(dateStr(addDays(d0, 2)))}</span><button>&gt;</button></div></div><div class="tl">${gut}${cols}</div><div class="hint mono"><span>15–60 min · tap for 15</span><span class="legend"><span><i style="background:var(--busy);border-left:2px solid var(--busy-dot)"></i>Busy</span><span><i style="background:var(--accent)"></i>Yours</span></span></div></div>`));
+}
+
+function form() {
+  work.append($(`<div class="form"><a class="back mono" href="#">&lt; Change time</a><div class="work-head"><h2 class="mono">Your details</h2></div>
+    <div class="field"><label class="mono" for="n">Name</label><input id="n" value="${GUEST.name}" /></div>
+    <div class="field"><label class="mono" for="e">Email</label><input id="e" value="${GUEST.email}" /></div>
+    <div class="field"><label class="mono" for="t">What's it about? · optional</label><textarea id="t">${GUEST.notes}</textarea></div>
+    <div class="actions"><button class="key">Book ${fmtMin(PICK.startMin)} UTC</button><span class="note">The invite comes from Theo's calendar.</span></div></div>`));
+}
+
+function done() {
+  work.append($(`<div class="done"><span class="mark mono">Booked</span><h3>${dayLabel(PICK.date)}, ${fmtMin(PICK.startMin)}–${fmtMin(end)} UTC</h3>
+    <p>A calendar invite is on its way to ${GUEST.email}. It has the call link.</p>
+    <p>${localEcho(PICK.date, PICK.startMin).replace(" your time", "")} in your time zone.</p>
+    <div class="links"><a href="#">Reschedule or cancel</a></div></div>`));
+}
+
+rows();
+({ date: month, time: () => timeline(true), form, done })[step]();
+</script>
+</body>
+</html>

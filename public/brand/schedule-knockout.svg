@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <mask id="seal-schedule">
+      <rect width="64" height="64" fill="#ffffff"/>
+      <path d="M32 16.233 C23.292 16.233 16.233 23.292 16.233 32 M32 47.767 C40.708 47.767 47.767 40.708 47.767 32 C47.767 23.292 40.708 16.233 32 16.233 L32 32 L47.767 32" fill="none" stroke="#000000" stroke-width="5.76" stroke-linecap="butt" stroke-linejoin="bevel"/><rect x="29.12" y="29.12" width="5.76" height="5.76" fill="#000000"/><rect x="17.971" y="40.269" width="5.76" height="5.76" fill="#000000"/>
+    </mask>
+  </defs>
+  <circle cx="32" cy="32" r="32" fill="#1d6a35" mask="url(#seal-schedule)"/>
+</svg>

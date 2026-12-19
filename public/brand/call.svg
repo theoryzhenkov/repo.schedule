@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <circle cx="32" cy="32" r="32" fill="#7440d8"/>
+  <path d="M43.149 20.851 L20.851 20.851 L20.851 43.149 C27.009 43.149 32 38.158 32 32 M43.149 32 L43.149 20.851" fill="none" stroke="#eee9dc" stroke-width="5.76" stroke-linecap="butt" stroke-linejoin="bevel"/><rect x="40.269" y="17.971" width="5.76" height="5.76" fill="#eee9dc"/><rect x="17.971" y="17.971" width="5.76" height="5.76" fill="#eee9dc"/><rect x="17.971" y="40.269" width="5.76" height="5.76" fill="#eee9dc"/><rect x="40.269" y="29.12" width="5.76" height="5.76" fill="#eee9dc"/><rect x="40.269" y="40.269" width="5.76" height="5.76" fill="#eee9dc"/>
+</svg>
