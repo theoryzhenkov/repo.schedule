@@ -65,6 +65,7 @@ function pageConfig(type?: MeetingType) {
   return {
     ownerName: config.schedule.ownerName,
     timezone: config.schedule.timezone,
+    place: config.schedule.place,
     ...rules,
     type: type
       ? { slug: type.slug, title: type.title, description: type.description ?? null }

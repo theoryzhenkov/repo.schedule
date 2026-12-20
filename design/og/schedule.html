@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<link rel="stylesheet" href="/app.css" />
+<style>
+  /* 1200x630 link preview. Rendered with Playwright: design/scripts/og.cjs */
+  html, body { width: 1200px; height: 630px; overflow: hidden; display: block; min-height: 0; }
+  .og { position: relative; width: 1200px; height: 630px; padding: 64px 72px; }
+  .id { display: flex; align-items: center; gap: 14px; font-size: 18px; color: var(--ink-2); }
+  .id img { width: 44px; height: 44px; }
+  h1 { font-size: 104px; margin-top: 60px; }
+  .sub { font-size: 30px; color: var(--ink-2); margin-top: 26px; }
+  canvas { position: absolute; left: 0; right: 0; bottom: 0; width: 1200px; height: 150px; }
+  .host { position: absolute; right: 72px; top: 76px; font-size: 18px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+<div class="og">
+  <div class="id mono"><img src="/brand/schedule-knockout.svg" alt="" />Schedule</div>
+  <div class="host mono">schedule.theor.net</div>
+  <h1 class="display">Find a time<br>with Theo.</h1>
+  <p class="sub">A call, 15 to 60 minutes.</p>
+  <canvas></canvas>
+</div>
+<script type="module">
+  import { sunAlt, light, dither, cssVar } from "/sky.js";
+  // A real winter day over Tbilisi, with open hours lit green, as on the page.
+  const d = Date.UTC(2026, 11, 22), green = cssVar("--accent-hi"), sun = cssVar("--sun");
+  const open = [[12 * 60, 14.5 * 60], [15.5 * 60, 19.75 * 60]];
+  await document.fonts.ready;
+  dither(document.querySelector("canvas"), (u, v) => {
+    const m = 6 * 60 + u * 18 * 60, t = d + m * 60000;
+    if (v > 0.55 && v < 0.8 && open.some(([a, b]) => m >= a && m < b)) return { v: 0.45, c: green };
+    return { v: light(sunAlt(t, 41.72, 44.82)) * (0.15 + 0.5 * (1 - v)), c: sun };
+  }, { cell: 4 });
+  document.body.dataset.ready = "1";
+</script>
+</body>
+</html>

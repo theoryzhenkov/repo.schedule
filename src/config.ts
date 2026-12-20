@@ -1,5 +1,7 @@
 import type { JitsiConfig } from "./jitsi";
 import { parseMeetingTypes, type MeetingType } from "./meeting-types";
+import { resolvePlace, type Place, type Zones } from "./place";
+import zones from "../public/zones.json";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -62,6 +64,8 @@ export interface Config {
     meetingTypes: MeetingType[];
     /** One display alarm per value, minutes before the start. */
     reminderMinutes: number[];
+    /** Where the owner is, for the page's daylight axis; null shows UTC. */
+    place: Place | null;
   };
   /** Signed reschedule/cancel links; bookings get none without it. */
   manage: { secret: string; publicUrl: string } | null;
@@ -138,6 +142,7 @@ export function loadConfig(): Config {
         workingHoursEnd,
       }),
       reminderMinutes: parseReminderMinutes(optional("REMINDER_MINUTES", "60")),
+      place: resolvePlace(process.env, zones as unknown as Zones),
     },
     manage: process.env.BOOKING_TOKEN_SECRET
       ? {
