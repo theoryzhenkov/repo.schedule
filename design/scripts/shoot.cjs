@@ -40,6 +40,8 @@ async function runJob(browser, job) {
     for (const r of job.routes ?? [])
       await page.route(r.match, (route) => route.fulfill({ status: r.status ?? 200, contentType: "application/json", body: JSON.stringify(r.body ?? {}) }));
     // Hold matching requests (to capture loading states), then let them through.
+    // Blocked images, as many mail clients do by default.
+    if (job.block) await page.route(job.block, (route) => route.abort());
     if (job.delay) await page.route(job.delay, async (route) => { await new Promise((r) => setTimeout(r, 8000)); await route.continue().catch(() => {}); });
     page.on("pageerror", (e) => console.error("pageerror", job.out, e.message));
     page.on("console", (m) => m.type() === "error" && console.error("console", job.out, m.text()));

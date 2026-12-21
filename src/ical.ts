@@ -202,7 +202,7 @@ export function escapeText(value: string): string {
 }
 
 /** Quote a parameter value such as CN; DQUOTE is not allowed inside. */
-function paramValue(value: string): string {
+export function paramValue(value: string): string {
   return `"${value.replace(/["\r\n]/g, "")}"`;
 }
 

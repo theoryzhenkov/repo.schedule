@@ -42,6 +42,7 @@ const BOOKING = { name: "Maya Okafor", start: "2026-12-22T16:00:00Z", end: "2026
 
 Bun.serve({
   port: 4174,
+  hostname: "127.0.0.1",
   async fetch(req) {
     const url = new URL(req.url);
     const p = url.pathname;

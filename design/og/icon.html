@@ -1,6 +1,10 @@
 <!doctype html>
-<html><head><style>html,body{margin:0;background:transparent}img{display:block;width:100vw;height:100vh}</style></head>
+<html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;background:transparent}img{display:block;width:100vw;height:100vh}</style></head>
 <body><img id="i" alt="" /><script>
   // Raster favicons from the canonical seal: /og/icon.html?seal=schedule
+  // The viewport tag matters: without it a narrow (mobile-emulated) window
+  // lays out at 980px and the seal is cropped.
   document.getElementById("i").src = "/brand/" + (new URLSearchParams(location.search).get("seal") || "schedule") + ".svg";
 </script></body></html>
