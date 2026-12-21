@@ -239,7 +239,11 @@ body{margin:0;padding:0;background:${L.bg}}
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px"><tr><td class="pad sans" style="padding:40px 32px;font-family:'Instrument Sans',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:${L.ink}">
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-  <td width="36" style="width:36px"><img src="${esc(v.publicUrl)}/apple-touch-icon.png" width="28" height="28" alt="" style="display:block;border:0"></td>
+  <td width="36" style="width:36px">
+    <!-- The seal as a cell background: with images blocked the cell is simply
+         empty, where an <img> shows a broken-image icon in many clients. -->
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="28" height="28" background="${esc(v.publicUrl)}/apple-touch-icon.png" title="theor.net schedule" style="width:28px;height:28px;font-size:0;line-height:0;background-image:url(${esc(v.publicUrl)}/apple-touch-icon.png);background-size:28px 28px;background-repeat:no-repeat">&nbsp;</td></tr></table>
+  </td>
   <td class="mono t2" style="font-size:12px;color:${L.ink2}">Schedule</td>
   <td class="mono t3" align="right" style="font-size:11px;color:${L.ink3}">${v.audience === "guest" ? `with ${esc(firstName(v.ownerName))}` : esc(v.guestName)}</td>
 </tr></table>
