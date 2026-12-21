@@ -1,0 +1,53 @@
+[
+  {
+    "@type": "upsert",
+    "object": "Domain",
+    "matchOn": ["name"],
+    "value": {
+      "dom-test-local": {
+        "name": "test.local",
+        "enable": true,
+        "certificateManagement": { "@type": "Manual" },
+        "dkimManagement": { "@type": "Manual" },
+        "dnsManagement": { "@type": "Manual" },
+        "subAddressing": { "@type": "Enabled" }
+      }
+    }
+  },
+  {
+    "@type": "upsert",
+    "object": "NetworkListener",
+    "matchOn": ["name"],
+    "value": {
+      "lst-http": { "name": "http", "protocol": "http", "implicitTls": false, "useTls": false, "bind": { "127.0.0.1:18081": true } },
+      "lst-smtp": { "name": "smtp", "protocol": "smtp", "implicitTls": false, "useTls": false, "bind": { "127.0.0.1:12525": true } }
+    }
+  },
+  {
+    "@type": "upsert",
+    "object": "Account",
+    "matchOn": ["name", "domainId"],
+    "value": {
+      "acct-theo": {
+        "@type": "User",
+        "name": "theo",
+        "domainId": "#dom-test-local",
+        "description": "Theo Ryzhenkov",
+        "credentials": { "0": { "@type": "Password", "secret": "pw-theo-itip-test" } },
+        "roles": { "@type": "User" },
+        "permissions": { "@type": "Inherit" }
+      },
+      "acct-maya": {
+        "@type": "User",
+        "name": "maya",
+        "domainId": "#dom-test-local",
+        "description": "Maya Okafor",
+        "credentials": { "0": { "@type": "Password", "secret": "pw-maya-itip-test" } },
+        "roles": { "@type": "User" },
+        "permissions": { "@type": "Inherit" }
+      }
+    }
+  },
+  { "@type": "update", "object": "Calendar", "value": { "shareFreeBusy": true } },
+  { "@type": "update", "object": "CalendarScheduling", "value": { "enable": true, "autoAddInvitations": true } }
+]
