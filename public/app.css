@@ -16,6 +16,7 @@
   --on-accent: #eee9dc;
   --sun: #d9c9a0;
   --sun-2: #8f8467;
+  --sky-list: #d9c9a0;   /* sky texture behind the day list */
   --danger: #e08a6f;
   --sans: "Instrument Sans", system-ui, sans-serif;
   --mono: "Departure Mono", ui-monospace, monospace;
@@ -32,6 +33,7 @@
   --accent-hi: #1d6a35;
   --sun: #a8832e;
   --sun-2: #c9b98f;
+  --sky-list: #c2ae7a;
   --danger: #a4361f;
 }
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -189,13 +191,12 @@ main:focus { outline: none; }
 .iso > span:nth-child(even) > em { top: calc(100% + 19px); }
 .iso > span > em::before { content: ""; position: absolute; left: 0; top: -6px; height: 5px; border-left: 1px solid var(--ink-4); }
 .iso > span:nth-child(even) > em::before { top: -20px; height: 19px; }
-.moment { position: relative; padding-top: 8px; align-self: start; }
-.moment canvas { display: block; width: 100%; height: 340px; }
-.moment .r { position: absolute; left: 0; right: var(--pad); font-size: 11px; color: var(--ink-2); display: flex; justify-content: space-between; gap: 12px; }
-.moment .r b { color: var(--ink); font-weight: 400; }
-.moment .hz { position: absolute; left: 0; right: 0; height: 1px; background: var(--ink-4); }
-.moment .hz span { position: absolute; left: 0; top: -6px; font-size: 10px; color: var(--ink-3); background: var(--bg); padding-right: 6px; }
-.moment .ax { position: relative; height: 18px; margin-top: 6px; font-size: 11px; color: var(--ink-3); margin-right: var(--pad); }
+.moment { position: relative; padding-top: 8px; margin-right: var(--pad); align-self: start; }
+.moment .band + .band { margin-top: 22px; }
+.moment .bl { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--ink-3); margin-bottom: 6px; }
+.moment .bl b { color: var(--ink); font-weight: 400; }
+.moment canvas { display: block; width: 100%; height: 150px; }
+.moment .ax { position: relative; height: 18px; margin-top: 8px; font-size: 11px; color: var(--ink-3); }
 .moment .ax span { position: absolute; transform: translateX(-50%); }
 
 /* Loading: a quiet line, nothing spins. */
@@ -237,6 +238,6 @@ main:focus { outline: none; }
   .iso { font-size: 12px; }
   .iso > span > em { font-size: 9px; }
   .moment { margin-top: 28px; }
-  .moment canvas { height: 200px; }
-  .moment .r, .moment .ax { right: 0; margin-right: 0; }
+  .moment canvas { height: 92px; }
+  .moment { margin-right: 0; }
 }

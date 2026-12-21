@@ -32,7 +32,7 @@ const todayDs = () => ds(now());
 const mins = (s) => { const [a, b] = s.split(":").map(Number); return a * 60 + b; };
 const utcHM = (m) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 const firstName = () => S.config.ownerName.split(" ")[0];
-const colors = () => ({ sun: cssVar("--sun"), sun2: cssVar("--sun-2"), green: cssVar("--accent-hi"), ink4: cssVar("--ink-4"), ink2: cssVar("--ink-2") });
+const colors = () => ({ skyList: cssVar("--sky-list"), sun: cssVar("--sun"), sun2: cssVar("--sun-2"), green: cssVar("--accent-hi"), ink4: cssVar("--ink-4"), ink2: cssVar("--ink-2") });
 const deg = (a) => (a < 0 ? "\u2212" : "") + Math.abs(Math.round(a)) + "\u00b0";
 const youTZ = () => S.you.timeZone;
 const theoTZ = () => (S.theo ? S.theo.timeZone : "UTC");
@@ -140,7 +140,7 @@ function viewDays() {
         // Sky first, faint; free time on top, solid, so it scans.
         const ctx = dither(cv, (u, v) => {
           const t = base(d) + (s + u * span) * 60000;
-          return Math.abs(v - 0.5) < 0.42 ? { v: light(sunAlt(t, S.you.lat, S.you.lon)) * 0.22, c: C.sun2 } : 0;
+          return Math.abs(v - 0.5) < 0.46 ? { v: light(sunAlt(t, S.you.lat, S.you.lon)) * 0.5, c: C.skyList } : 0;
         }, { cell: 3 });
         const W = cv.clientWidth, H = cv.clientHeight;
         ctx.fillStyle = C.ink4; ctx.fillRect(0, H / 2, W, 1);
@@ -446,28 +446,39 @@ function isoKey(startIso, endIso) {
 /** Both skies over the day of the call, around a horizon; the call as a column. */
 function moment(startIso, endIso, { hollow = false } = {}) {
   const a = Date.parse(startIso), z = Date.parse(endIso), d = ds(a);
-  const el = h(`<div class="moment">
-    <div class="r mono" style="top:-12px"><span>Your sky · ${esc(S.you.city)}</span><b>${hm(a, youTZ())} · sun ${deg(sunAlt(a, S.you.lat, S.you.lon))}</b></div>
-    <canvas aria-hidden="true"></canvas><div class="hz"><span class="mono">Horizon</span></div>
-    <div class="ax mono">${[0, 6, 12, 18].map((x) => `<span style="left:${(x / 24) * 100}%${x ? "" : ";transform:none"}">${String(x).padStart(2, "0")}${x ? "" : " UTC"}</span>`).join("")}</div>
-    <div class="r mono" style="bottom:-22px"><span>${esc(firstName())}'s sky · ${esc(theoName())}</span><b>${hm(a, theoTZ())}${S.theo ? ` · sun ${deg(sunAlt(a, S.theo.lat, S.theo.lon))}` : ""}</b></div></div>`);
+  // One band per person: their own sky over their own horizon, labelled like
+  // the picker. The call stands as a green column through both.
+  const people = [["You", S.you], [firstName(), S.theo]];
+  const band = ([who, p]) => `<div class="band">
+      <div class="bl mono"><span>${esc(who)} · <b>${esc(p ? p.city : "UTC")}</b></span><span><b>${hm(a, p ? p.timeZone : "UTC")}</b>${p ? ` · sun ${deg(sunAlt(a, p.lat, p.lon))}` : ""}</span></div>
+      <canvas aria-hidden="true"></canvas></div>`;
+  const el = h(`<div class="moment">${people.map(band).join("")}
+    <div class="ax mono">${[0, 6, 12, 18, 24].map((x) => `<span style="left:${(x / 24) * 100}%${x ? (x === 24 ? ";transform:translateX(-100%)" : "") : ";transform:none"}">${String(x % 24).padStart(2, "0")}${x ? "" : " UTC"}</span>`).join("")}</div></div>`);
   requestAnimationFrame(() => {
-    const cv = el.querySelector("canvas"), C = colors();
-    el.querySelector(".hz").style.top = 8 + cv.clientHeight / 2 + "px";
-    const ctx = dither(cv, (u, v) => {
-      const t = base(d) + u * DAY;
-      const inCall = t >= a && t < z;
-      if (inCall && !hollow) return { v: 1, c: C.green };
-      const p = v < 0.5 ? S.you : S.theo;
-      if (!p) return 0;
-      const alt = sunAlt(t, p.lat, p.lon), edge = v < 0.5 ? 0.5 - v : v - 0.5;
-      if (edge * 2 < Math.max(0, alt) / 60) return { v: 0.75 - edge, c: C.sun };
-      return { v: light(alt) * 0.12, c: C.sun2 };
+    const C = colors(), HZ = 0.72; // horizon height within each band
+    el.querySelectorAll("canvas").forEach((cv, i) => {
+      const p = people[i][1];
+      const ctx = dither(cv, (u, v) => {
+        const t = base(d) + u * DAY;
+        if (t >= a && t < z && !hollow) return { v: 1, c: C.green };
+        if (!p) return 0;
+        const alt = sunAlt(t, p.lat, p.lon);
+        if (v < HZ) {
+          // Sky: filled up to the sun's height (90° = top), faint glow above.
+          const up = (HZ - v) / HZ;
+          return up < Math.max(0, alt) / 60 ? { v: 0.78 - up * 0.4, c: C.sun } : { v: light(alt) * 0.1, c: C.sun2 };
+        }
+        // Below the horizon: the sun's depth at night, kept faint.
+        const down = (v - HZ) / (1 - HZ);
+        return down < Math.max(0, -alt) / 60 ? { v: 0.16, c: C.sun2 } : 0;
+      });
+      const W = cv.clientWidth, H = cv.clientHeight;
+      ctx.fillStyle = C.ink4; ctx.fillRect(0, Math.round(H * HZ), W, 1);
+      if (hollow) {
+        const x0 = ((a - base(d)) / DAY) * W, x1 = ((z - base(d)) / DAY) * W;
+        ctx.strokeStyle = C.ink2; ctx.setLineDash([3, 3]); ctx.strokeRect(Math.round(x0) + 0.5, 0.5, Math.max(3, Math.round(x1 - x0)), H - 1);
+      }
     });
-    if (hollow) {
-      const W = cv.clientWidth, H = cv.clientHeight, x0 = ((a - base(d)) / DAY) * W, x1 = ((z - base(d)) / DAY) * W;
-      ctx.strokeStyle = C.ink2; ctx.setLineDash([3, 3]); ctx.strokeRect(Math.round(x0) + 0.5, 0.5, Math.max(3, Math.round(x1 - x0)), H - 1);
-    }
   });
   return el;
 }
