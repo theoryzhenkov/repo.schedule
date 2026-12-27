@@ -1,0 +1,89 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795234589,
+        "narHash": "sha256-f/VVvxf5RsQgWVhUtefoca5ktVg0DA2bnkMOcmSnozo=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "theor-project": "theor-project"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "theor-project",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797176844,
+        "narHash": "sha256-1UCh4V8vr2l/OrYeVgwVdDHORYG0XsY0PHi1rqJRqpg=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "620b6d10bec8609fc1978eeab96076a56cbf8221",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "special": {
+      "inputs": {
+        "nixpkgs": [
+          "theor-project",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797542048,
+        "narHash": "sha256-p46HjfV46jiykpQM0/sbR+p5sUb/7RuXdYApqNRk8fI=",
+        "owner": "theoryzhenkov",
+        "repo": "SPECial",
+        "rev": "06e6ad0b9052bbdb2870e1a7c6a98039783c7254",
+        "type": "github"
+      },
+      "original": {
+        "owner": "theoryzhenkov",
+        "repo": "SPECial",
+        "type": "github"
+      }
+    },
+    "theor-project": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "rust-overlay": "rust-overlay",
+        "special": "special"
+      },
+      "locked": {
+        "lastModified": 1798414421,
+        "narHash": "sha256-x3v61XQySRJ9RHXlYwCP90CeMMyiq2CGMXIYY2t/Qz8=",
+        "owner": "theoryzhenkov",
+        "repo": "repo.nix_project",
+        "rev": "f05576006a681f19226df371d7159c73ef99a52d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "theoryzhenkov",
+        "repo": "repo.nix_project",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

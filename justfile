@@ -1,14 +1,23 @@
 default:
     @just --list
 
+# Create .env and approve .envrc, after cloning
+setup:
+    [ -f .env ] || cp .env.example .env
+    direnv allow .
+
 install:
     bun install
 
 dev:
     bun --hot src/index.ts
 
-typecheck:
-    tsc --noEmit
+typecheck: install
+    bun run typecheck
+
+# Everything CI runs
+check: typecheck
+    nixfmt --check flake.nix
 
 docker-build:
     docker build -t schedule-theor-net .

@@ -1,0 +1,4 @@
+version = "0.2"
+root = "README"
+paths = ["docs"]
+naming_order = ["lifecycle", "type", "scope"]
