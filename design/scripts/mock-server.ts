@@ -18,7 +18,7 @@ const config = {
   slotStepMinutes: 15,
   bufferMinutes: 15,
   minDuration: 15,
-  maxDuration: 60,
+  maxDuration: 480,
   maxDaysAhead: 30,
 };
 

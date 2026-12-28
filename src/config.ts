@@ -60,6 +60,8 @@ export interface Config {
     workingHoursStart: string;
     workingHoursEnd: string;
     slotDurations: number[];
+    /** Longest call a guest may pick when no meeting type fixes the length. */
+    maxDurationMinutes: number;
     slotStepMinutes: number;
     bufferMinutes: number;
     maxDaysAhead: number;
@@ -110,6 +112,9 @@ export function loadConfig(): Config {
   const slotStep = parseInt(optional("SLOT_STEP_MINUTES", "15"), 10);
   if (isNaN(slotStep) || slotStep < 5)
     throw new Error("SLOT_STEP_MINUTES must be >= 5");
+  const maxDuration = Number(optional("MAX_DURATION_MINUTES", "480"));
+  if (!Number.isInteger(maxDuration) || maxDuration < Math.min(...slotDurations) || maxDuration % slotStep !== 0)
+    throw new Error("MAX_DURATION_MINUTES must be a multiple of SLOT_STEP_MINUTES, and at least the shortest slot");
   const buffer = parseInt(optional("BUFFER_MINUTES", "15"), 10);
   if (isNaN(buffer) || buffer < 0)
     throw new Error("BUFFER_MINUTES must be >= 0");
@@ -142,6 +147,7 @@ export function loadConfig(): Config {
       workingHoursStart,
       workingHoursEnd,
       slotDurations,
+      maxDurationMinutes: maxDuration,
       slotStepMinutes: slotStep,
       bufferMinutes: buffer,
       maxDaysAhead: maxDays,

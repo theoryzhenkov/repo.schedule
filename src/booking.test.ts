@@ -35,6 +35,7 @@ const config = {
     workingHoursStart: "09:00",
     workingHoursEnd: "17:00",
     slotDurations: [15, 30, 45, 60],
+    maxDurationMinutes: 480,
     slotStepMinutes: 15,
     maxDaysAhead: 30,
     meetingTypes: [intro, workshop],
@@ -59,7 +60,7 @@ describe("rulesFor and durations", () => {
       workingHoursStart: "09:00",
       workingHoursEnd: "17:00",
     });
-    expect(durationRange(config)).toEqual({ min: 15, max: 60 });
+    expect(durationRange(config)).toEqual({ min: 15, max: 480 });
   });
 
   test("a type overrides what it sets and inherits the rest", () => {
@@ -77,7 +78,7 @@ describe("rulesFor and durations", () => {
     expect(validateDuration(config, intro, 45)).not.toBeNull();
     expect(validateDuration(config, undefined, 45)).toBeNull();
     expect(validateDuration(config, undefined, 20)).not.toBeNull();
-    expect(validateDuration(config, undefined, 75)).not.toBeNull();
+    expect(validateDuration(config, undefined, 75)).toBeNull();
   });
 });
 
@@ -205,4 +206,10 @@ describe("updates against the stored event", () => {
     const old = { start: "2026-12-15T08:00:00.000Z", end: "2026-12-15T09:00:00.000Z" };
     expect(isSlotFree(busy, 15, start, end, old)).toBe(false);
   });
+});
+
+test("a guest may ask for up to eight hours, in steps, inside working hours", () => {
+  expect(validateDuration(config, undefined, 480)).toBeNull();
+  expect(validateDuration(config, undefined, 495)).toBe("Invalid duration");
+  expect(validateDuration(config, undefined, 470)).toBe("Invalid duration");
 });

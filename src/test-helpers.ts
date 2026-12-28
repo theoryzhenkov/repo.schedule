@@ -23,6 +23,7 @@ export const config: Config = {
     workingHoursStart: "10:00",
     workingHoursEnd: "22:00",
     slotDurations: [15, 30, 45, 60],
+    maxDurationMinutes: 480,
     slotStepMinutes: 15,
     bufferMinutes: 15,
     maxDaysAhead: 30,

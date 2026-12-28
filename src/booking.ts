@@ -25,11 +25,11 @@ export function rulesFor(config: Config, type?: MeetingType): Rules {
   };
 }
 
-/** Durations a guest may choose: the type's fixed one, else the global range. */
+/** Durations a guest may choose: the type's fixed one, else the shortest slot up to the maximum. */
 export function durationRange(config: Config, type?: MeetingType) {
   if (type) return { min: type.duration, max: type.duration };
-  const d = config.schedule.slotDurations;
-  return { min: Math.min(...d), max: Math.max(...d) };
+  const { slotDurations, maxDurationMinutes } = config.schedule;
+  return { min: Math.min(...slotDurations), max: maxDurationMinutes };
 }
 
 export function validateDuration(
