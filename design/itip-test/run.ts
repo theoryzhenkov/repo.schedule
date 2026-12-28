@@ -121,7 +121,9 @@ function mail(from: string, to: string, subject: string, method: string, ics: st
 
 /* ---------------- run ---------------- */
 const theoId = await session(THEO), mayaId = await session(MAYA);
-const start = "2026-12-22T16:00:00.000Z", end = "2026-12-22T16:45:00.000Z";
+// Stalwart schedules nothing for events in the past.
+const at = (days: number, time: string) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 11) + time + ":00.000Z";
+const start = at(7, "16:00"), end = at(7, "16:45");
 const event = (uid: string, s: string, e: string, seq: number, opts: { client: boolean; status?: "CONFIRMED" | "CANCELLED" }) => {
   let ics = buildEvent({
     uid, summary: "Meeting: Maya & Theo", description: "test", start: s, end: e,
@@ -171,7 +173,7 @@ let seq = eventSequence();
 }
 
 // 5. Reschedule: same UID, higher SEQUENCE; no Stalwart mail, our REQUEST updates in place.
-const start2 = "2026-12-23T17:00:00.000Z", end2 = "2026-12-23T17:45:00.000Z";
+const start2 = at(8, "17:00"), end2 = at(8, "17:45");
 {
   seq += 1;
   const before = await inboxCount(MAYA, mayaId);
@@ -182,7 +184,7 @@ const start2 = "2026-12-23T17:00:00.000Z", end2 = "2026-12-23T17:45:00.000Z";
   await sleep(4000);
   const copies = await findByUid(MAYA, "maya", uid);
   check("reschedule: no Stalwart mail on update", mid === before, `guest mail ${before}→${mid}`);
-  check("reschedule: guest's event moves in place", copies.length === 1 && /20261223T170000Z/.test(prop(copies[0], "DTSTART")), `copies ${copies.length} ${prop(copies[0] ?? "", "DTSTART")}`);
+  check("reschedule: guest's event moves in place", copies.length === 1 && prop(copies[0], "DTSTART").endsWith(start2.replace(/[-:]|\.000/g, "")), `copies ${copies.length} ${prop(copies[0] ?? "", "DTSTART")}`);
 }
 
 // 6. Cancel: no Stalwart mail; our CANCEL removes or cancels the guest's copy.

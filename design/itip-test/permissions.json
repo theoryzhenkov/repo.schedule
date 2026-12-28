@@ -1,0 +1,1 @@
+["authenticate", "davCalPut", "davCalGet", "davCalFreeBusyQuery", "calendarSchedulingSend", "jmapMailboxQuery", "jmapEmailCreate", "jmapEmailImport", "jmapIdentityGet", "jmapEmailSubmissionCreate", "emailSend"]
