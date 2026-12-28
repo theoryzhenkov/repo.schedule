@@ -139,6 +139,7 @@ export function bookingEvent(
     manageUrl?: string;
     cancelled?: boolean;
     sequence?: number;
+    agent?: "CLIENT" | "SERVER";
     now?: Date;
   } = {},
 ): BookingEvent {
@@ -157,6 +158,7 @@ export function bookingEvent(
     location: opts.callLink,
     sequence: opts.sequence ?? eventSequence(opts.now),
     status: cancelled ? "CANCELLED" : "CONFIRMED",
+    ...(opts.agent ? { agent: opts.agent } : {}),
     reminderMinutes: cancelled ? [] : config.schedule.reminderMinutes,
   };
 }

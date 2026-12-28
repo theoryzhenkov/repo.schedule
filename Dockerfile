@@ -5,8 +5,9 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 COPY src/ src/
 COPY public/ public/
-RUN adduser -D appuser
+# /data holds the state file (STATE_DB) when a volume is mounted there.
+RUN adduser -D appuser && mkdir -p /data && chown appuser /data
 USER appuser
 
 EXPOSE 3000
-CMD ["bun", "run", "src/index.ts"]
+CMD ["bun", "src/index.ts"]

@@ -192,6 +192,20 @@ export function parseEventState(ics: string): EventState {
   };
 }
 
+/**
+ * Who mails this attendee, from SCHEDULE-AGENT in a stored event (SERVER when
+ * absent, RFC 6638 §7.1); null if they are not on the event.
+ */
+export function scheduleAgent(ics: string, email: string): "CLIENT" | "SERVER" | null {
+  for (const line of unfold(ics)) {
+    const m = /^ATTENDEE((?:;(?:"[^"]*"|[^":])*)?):mailto:(.+)$/i.exec(line);
+    if (!m || m[2].trim().toLowerCase() !== email.toLowerCase()) continue;
+    const agent = /;SCHEDULE-AGENT="?([A-Z-]+)/i.exec(m[1].replace(/=("[^"]*")/g, (_, q) => "=" + q.replace(/;/g, "")))?.[1];
+    return !agent || agent.toUpperCase() === "SERVER" ? "SERVER" : "CLIENT";
+  }
+  return null;
+}
+
 /** Escape a TEXT value (RFC 5545 §3.3.11). */
 export function escapeText(value: string): string {
   return value
@@ -244,6 +258,8 @@ export interface BookingEvent {
   status?: "CONFIRMED" | "CANCELLED";
   /** Minutes before the start at which to raise a display alarm; one VALARM each. */
   reminderMinutes?: number[];
+  /** CLIENT keeps the server from mailing the attendee: the app does it. */
+  agent?: "CLIENT" | "SERVER";
 }
 
 /**
@@ -266,8 +282,8 @@ function alarm(minutes: number, summary: string): string[] {
 }
 
 /**
- * A VCALENDAR with one VEVENT. The attendee carries RSVP so the CalDAV
- * server sends them an iMIP invitation on creation.
+ * A VCALENDAR with one VEVENT. The attendee carries RSVP, so unless `agent`
+ * is CLIENT the CalDAV server sends them an iMIP invitation on creation.
  */
 export function buildEvent(event: BookingEvent, now = new Date()): string {
   const lines = [
@@ -286,7 +302,7 @@ export function buildEvent(event: BookingEvent, now = new Date()): string {
       ? [`LOCATION:${escapeText(event.location)}`, `URL:${event.location}`]
       : []),
     `ORGANIZER;CN=${paramValue(event.organizer.name)}:mailto:${event.organizer.email}`,
-    `ATTENDEE;CN=${paramValue(event.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${event.attendee.email}`,
+    `ATTENDEE${event.agent === "CLIENT" ? ";SCHEDULE-AGENT=CLIENT" : ""};CN=${paramValue(event.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${event.attendee.email}`,
     ...(event.sequence === undefined ? [] : [`SEQUENCE:${event.sequence}`]),
     `STATUS:${event.status ?? "CONFIRMED"}`,
     ...(event.reminderMinutes ?? []).flatMap((m) => alarm(m, event.summary)),

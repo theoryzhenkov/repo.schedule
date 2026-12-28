@@ -12,6 +12,8 @@ import {
 
 export type { BusyPeriod };
 
+const TIMEOUT_MS = 15_000;
+
 async function freeBusyFor(
   config: Config,
   calendarUrl: string,
@@ -30,6 +32,7 @@ async function freeBusyFor(
       "Content-Type": "application/xml; charset=utf-8",
       Depth: "1",
     },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     body,
   });
 
@@ -62,22 +65,28 @@ export class EventGoneError extends Error {
   }
 }
 
+export interface StoredEvent extends EventState {
+  ics: string;
+}
+
 /** The stored event's current state; throws EventGoneError on 404. */
-export async function getEvent(config: Config, id: string): Promise<EventState> {
+export async function getEvent(config: Config, id: string): Promise<StoredEvent> {
   const res = await fetch(new URL(`${id}.ics`, config.stalwart.calendarUrl), {
     headers: { Authorization: stalwartAuthHeader(config) },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (res.status === 404) throw new EventGoneError();
   if (!res.ok) {
     throw new Error(`Get event failed: ${res.status} ${await res.text()}`);
   }
-  return parseEventState(await res.text());
+  const ics = await res.text();
+  return { ...parseEventState(ics), ics };
 }
 
 /**
  * Store a booking event at `<id>.ics` in the owner's calendar. The CalDAV
  * server (Stalwart) emails the attendee an invitation, update or
- * cancellation, because the event has an organizer and an RSVP attendee.
+ * cancellation, unless the event's agent is CLIENT: then the app does.
  *
  * "create" refuses to overwrite; "update" refuses to create, so a stale link
  * cannot bring back an event the owner deleted (throws EventGoneError).
@@ -96,6 +105,7 @@ export async function putEvent(
       "Content-Type": "text/calendar; charset=utf-8",
       ...(mode === "create" ? { "If-None-Match": "*" } : { "If-Match": "*" }),
     },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     body: buildEvent(event),
   });
 

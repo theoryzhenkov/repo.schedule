@@ -10,6 +10,8 @@ export type MailKind = "booked" | "moved" | "cancelled";
 
 export interface MailView {
   kind: MailKind;
+  /** Who made the change; the guest unless the owner edited their calendar. */
+  by?: "guest" | "owner";
   /** Whose mail: the guest's invitation or the owner's notice. */
   audience: "guest" | "owner";
   ownerName: string;
@@ -169,8 +171,8 @@ function words(v: MailView) {
     }[v.kind];
     lede = {
       booked: `Your call with ${v.ownerName} is in your calendar. Join with the link below when it's time.`,
-      moved: `Your call with ${v.ownerName} has moved. Your calendar is updated.`,
-      cancelled: `Your call with ${v.ownerName} is off. It's gone from your calendar.`,
+      moved: v.by === "owner" ? `${v.ownerName} moved your call. Your calendar is updated. If the new time doesn't work, pick another with the link below.` : `Your call with ${v.ownerName} has moved. Your calendar is updated.`,
+      cancelled: v.by === "owner" ? `${v.ownerName} cancelled your call. It's gone from your calendar.` : `Your call with ${v.ownerName} is off. It's gone from your calendar.`,
     }[v.kind];
   } else {
     subject = { booked: `New booking: ${v.guestName}`, moved: `Moved: ${v.guestName}`, cancelled: `Cancelled: ${v.guestName}` }[v.kind];

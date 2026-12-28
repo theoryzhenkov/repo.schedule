@@ -407,13 +407,13 @@ async function submit(ev) {
   const f = ev.target, btn = f.querySelector("#sub"), err = f.querySelector("#err");
   const slot = new Date(base(S.day) + S.sel.start * 60000).toISOString().replace(".000Z", "Z");
   let body;
-  if (S.moving) body = { token: S.token, slot };
+  if (S.moving) body = { token: S.token, slot, timeZone: youTZ() };
   else {
     const name = f.querySelector("#name").value.trim(), email = f.querySelector("#email").value.trim(), notes = f.querySelector("#notes").value.trim();
     S.draft = { name, email, notes };
     if (!name) { err.textContent = "Add your name."; f.querySelector("#name").focus(); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = "That email doesn't look right."; f.querySelector("#email").focus(); return; }
-    body = { slot, duration: S.sel.dur, type: S.typeSlug || undefined, name, email, notes: notes || undefined };
+    body = { slot, duration: S.sel.dur, type: S.typeSlug || undefined, name, email, notes: notes || undefined, timeZone: youTZ() };
   }
   err.textContent = "";
   const label = btn.innerHTML;
@@ -483,6 +483,9 @@ function moment(startIso, endIso, { hollow = false } = {}) {
   return el;
 }
 
+/** The calendar file for a booking, from its manage link. */
+const inviteFile = (manageUrl) => "/api/invite.ics" + new URL(manageUrl, location.href).search;
+
 function viewDone(args) {
   S.doneArgs = args;
   const { start, end, email, manageUrl, moved } = args;
@@ -493,7 +496,7 @@ function viewDone(args) {
       <p class="when">${dayLabel(a, youTZ())}, ${hm(a, youTZ())}–${hm(z, youTZ())} <span class="u">your time</span></p>
       ${isoKey(start, end)}
       <p>${moved ? "An updated invite" : "A calendar invite"} is on its way${email ? ` to ${esc(email)}` : ""}. The call link is in it. You can close this page.</p>
-      ${manageUrl ? `<div class="acts"><a class="sweep" href="${esc(manageUrl)}">Reschedule or cancel</a></div>` : ""}</div></section>`);
+      ${manageUrl ? `<div class="acts"><a class="sweep" href="${esc(manageUrl)}">Reschedule or cancel</a><a class="sweep" href="${esc(inviteFile(manageUrl))}" download="invite.ics">Add to calendar (.ics)</a></div>` : ""}</div></section>`);
     el.append(moment(start, end));
     main.append(el);
   });
@@ -507,7 +510,7 @@ function viewManage() {
       <p class="when">${dayLabel(a, youTZ())}, ${hm(a, youTZ())}–${hm(z, youTZ())} <span class="u">your time</span></p>
       ${isoKey(b.start, b.end)}
       <p>${b.title && b.title !== "Meeting" ? esc(b.title) + " · " : ""}${hm(a, theoTZ())} for ${esc(firstName())} in ${esc(theoName())}.</p>
-      <div id="acts" class="acts"><button class="flood" id="move">Move it <span class="arr">→</span></button><button class="sweep" id="cancel">Cancel the call</button></div></div></section>`);
+      <div id="acts" class="acts"><button class="flood" id="move">Move it <span class="arr">→</span></button><button class="sweep" id="cancel">Cancel the call</button><a class="sweep" href="${esc(inviteFile(location.href))}" download="invite.ics">Add to calendar (.ics)</a></div></div></section>`);
     el.append(moment(b.start, b.end));
     main.append(el);
     el.querySelector("#move").addEventListener("click", () => { S.moving = true; S.busy.clear(); viewDays(); });
@@ -519,7 +522,7 @@ function viewManage() {
       el.querySelector("#yes").addEventListener("click", async (ev) => {
         const btn = ev.currentTarget; btn.disabled = true; btn.classList.add("busy"); btn.textContent = "Cancelling…";
         try {
-          const res = await fetch("/api/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: S.token }) });
+          const res = await fetch("/api/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: S.token, timeZone: youTZ() }) });
           const data = await res.json();
           if (!res.ok) { btn.disabled = false; btn.classList.remove("busy"); btn.textContent = "Yes, cancel it"; el.querySelector("#err").textContent = data.error; return; }
           S.booking.cancelled = true; viewCancelled(true);

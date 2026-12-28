@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cityOf, resolvePlace } from "./place";
+import { cityOf, guestPlace, resolvePlace, type Zones } from "./place";
 import { parseIso6709 } from "../scripts/gen-zones";
 import zones from "../public/zones.json";
 
@@ -56,5 +56,16 @@ describe("zone table", () => {
   test("covers old names browsers report", () => {
     expect(Z["Asia/Calcutta"]).toEqual(Z["Asia/Kolkata"]);
     expect(Z["Europe/Kiev"]).toEqual(Z["Europe/Kyiv"]);
+  });
+});
+
+describe("guest place", () => {
+  const zones: Zones = { "America/New_York": [40.71, -74.01] };
+  test("comes from the browser's zone", () => {
+    expect(guestPlace("America/New_York", zones)).toEqual({ city: "New York", timeZone: "America/New_York", lat: 40.71, lon: -74.01 });
+    expect(guestPlace("Asia/Tokyo", zones)).toMatchObject({ city: "Tokyo", lon: 135 });
+  });
+  test("is unknown for anything else", () => {
+    for (const bad of [undefined, 5, "", "UTC", "Etc/UTC", "Mars/Base", "<script>", "+04:00", "A/".repeat(80)]) expect(guestPlace(bad, zones)).toBeNull();
   });
 });

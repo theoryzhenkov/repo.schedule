@@ -5,7 +5,8 @@
 // client update its copy in place.
 import { escapeText, foldLine, paramValue, toICalUtc } from "./ical";
 
-export type ItipMethod = "REQUEST" | "CANCEL";
+/** PUBLISH is for a file the guest adds by hand: no attendee, no reply. */
+export type ItipMethod = "REQUEST" | "CANCEL" | "PUBLISH";
 
 export interface ItipEvent {
   uid: string;
@@ -43,7 +44,7 @@ export function buildItip(method: ItipMethod, ev: ItipEvent, now = new Date()): 
     ...(ev.location ? [`LOCATION:${escapeText(ev.location)}`, `URL:${ev.location}`] : []),
     `ORGANIZER;CN=${paramValue(ev.organizer.name)}:mailto:${ev.organizer.email}`,
     // A cancellation asks for no reply.
-    `ATTENDEE;CN=${paramValue(ev.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION${cancel ? "" : ";RSVP=TRUE"}:mailto:${ev.attendee.email}`,
+    ...(method === "PUBLISH" ? [] : [`ATTENDEE;CN=${paramValue(ev.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION${cancel ? "" : ";RSVP=TRUE"}:mailto:${ev.attendee.email}`]),
     `STATUS:${cancel ? "CANCELLED" : "CONFIRMED"}`,
     "TRANSP:OPAQUE",
     "END:VEVENT",

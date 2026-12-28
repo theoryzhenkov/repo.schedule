@@ -1,7 +1,9 @@
 import type { JitsiConfig } from "./jitsi";
 import { parseMeetingTypes, type MeetingType } from "./meeting-types";
 import { resolvePlace, type Place, type Zones } from "./place";
-import zones from "../public/zones.json";
+import zonesJson from "../public/zones.json";
+
+export const zones = zonesJson as unknown as Zones;
 
 function required(name: string): string {
   const value = process.env[name];
@@ -71,6 +73,12 @@ export interface Config {
   manage: { secret: string; publicUrl: string } | null;
   /** Self-hosted Jitsi for call links; bookings get none without it. */
   jitsi: JitsiConfig | null;
+  /**
+   * SQLite file for the app's own state. With it the app mails guests its own
+   * invitations and watches for the owner's edits; without it Stalwart sends
+   * its plain ones and the app keeps no state.
+   */
+  stateDb: string | null;
   port: number;
 }
 
@@ -142,7 +150,7 @@ export function loadConfig(): Config {
         workingHoursEnd,
       }),
       reminderMinutes: parseReminderMinutes(optional("REMINDER_MINUTES", "60")),
-      place: resolvePlace(process.env, zones as unknown as Zones),
+      place: resolvePlace(process.env, zones),
     },
     manage: process.env.BOOKING_TOKEN_SECRET
       ? {
@@ -161,6 +169,7 @@ export function loadConfig(): Config {
             secret: required("JITSI_JWT_SECRET"),
           }
         : null,
+    stateDb: optional("STATE_DB", "").trim() || null,
     port,
   };
 }

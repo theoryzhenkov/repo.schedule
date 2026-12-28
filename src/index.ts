@@ -1,19 +1,22 @@
-import { loadConfig } from "./config";
+import { loadConfig, zones } from "./config";
 import { getEvent, getFreeBusy, putEvent, EventGoneError } from "./calendar";
 import { expandAndMergeBusy, isSlotFree, subtractInterval } from "./availability";
-import {
-  bookedNotice,
-  cancelledNotice,
-  fileOwnerNotice,
-  movedNotice,
-  type OwnerNotice,
-} from "./email";
-import { meetingLink, newRoomName } from "./jitsi";
+import { fileOwnerNotice } from "./email";
+import { eventSequence, scheduleAgent } from "./ical";
+import { buildItip } from "./itip";
+import { newRoomName } from "./jitsi";
+import { linksFor } from "./links";
+import { withLock } from "./lock";
+import { branding, roomOf, skySvg } from "./meet-branding";
+import { mailsFor, ownerNotice } from "./notify";
+import { flushOutbox } from "./outbox";
+import { guestPlace } from "./place";
+import { Store, type Change } from "./store";
+import { checkCalendar } from "./watch";
 import {
   bookingEvent,
   durationRange,
   findType,
-  manageUrl,
   minutesBetween,
   nextSequence,
   rulesFor,
@@ -21,11 +24,14 @@ import {
   validateWindow,
   withCurrentTimes,
 } from "./booking";
-import { signBookingToken, verifyBookingToken, type Booking } from "./token";
+import { verifyBookingToken, type Booking } from "./token";
 import type { MeetingType } from "./meeting-types";
 import { resolve } from "path";
 
 const config = loadConfig();
+const store = config.stateDb ? new Store(config.stateDb) : null;
+/** Who mails a new booking's guest. Existing events keep the agent they name. */
+const AGENT = store ? "CLIENT" : "SERVER";
 
 const PUBLIC_DIR = resolve(import.meta.dir, "..", "public");
 
@@ -90,27 +96,102 @@ async function slotIsFree(
   return isSlotFree(busy, config.schedule.bufferMinutes, start, end, ignore);
 }
 
-/** Call and manage links for a booking; the manage token carries the booking. */
-function linksFor(booking: Booking) {
-  const callLink =
-    config.jitsi && booking.room
-      ? meetingLink(config.jitsi, booking.room, new Date(booking.start), new Date(booking.end))
-      : undefined;
-  const link = config.manage
-    ? manageUrl(config.manage, signBookingToken(config.manage.secret, booking))
-    : undefined;
-  return { callLink, manageUrl: link };
+function flush(): void {
+  if (store) flushOutbox(config, store).catch((e) => console.error("Outbox failed:", e));
 }
 
-function fileNotice(notice: OwnerNotice): Promise<void> {
-  return fileOwnerNotice(config, notice).catch((e) =>
-    console.error("Owner notice failed:", e),
-  );
+/**
+ * Write a guest's change to the calendar, then send the mail it causes. With a
+ * store, the intent is recorded first: if the write's outcome is lost, the
+ * calendar check settles it (see watch.ts).
+ */
+async function applyChange(change: Change, mode: "create" | "update"): Promise<void> {
+  const { booking, sequence, status, agent } = change.after;
+  const cancelled = status === "CANCELLED";
+  const event = bookingEvent(config, booking, {
+    ...(cancelled ? {} : linksFor(config, booking)),
+    cancelled,
+    sequence,
+    agent,
+  });
+  store?.begin(change);
+  await putEvent(config, booking.id, event, mode);
+  if (!store) {
+    await fileOwnerNotice(config, ownerNotice(config, change)).catch((e) =>
+      console.error("Owner notice failed:", e),
+    );
+    return;
+  }
+  try {
+    store.commit(change, mailsFor(config, change));
+  } catch (e) {
+    // The booking stands; the recorded intent gets its mail sent later.
+    console.error(`Recording booking ${booking.id} failed:`, e);
+  }
+  flush();
 }
 
 function openToken(token: unknown): Booking | null {
   if (!config.manage || typeof token !== "string") return null;
   return verifyBookingToken(config.manage.secret, token);
+}
+
+/** The booking as a calendar file, for a guest whose email has not arrived. */
+async function handleInviteFile(token: string | null): Promise<Response> {
+  const link = openToken(token);
+  if (!link) return error(LINK_INVALID, 403);
+  try {
+    const state = await getEvent(config, link.id);
+    if (state.status === "CANCELLED") return error("This booking was cancelled.", 410);
+    const booking = withCurrentTimes(link, state);
+    const event = bookingEvent(config, booking, linksFor(config, booking));
+    return new Response(buildItip("PUBLISH", { ...event, sequence: state.sequence }), {
+      headers: {
+        "Content-Type": "text/calendar; charset=utf-8; method=PUBLISH",
+        "Content-Disposition": 'attachment; filename="invite.ics"',
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (e) {
+    if (e instanceof EventGoneError) return error(BOOKING_GONE, 410);
+    console.error("Invite file error:", e);
+    return error("Failed to load booking", 500);
+  }
+}
+
+let fontUrl: Promise<string> | null = null;
+/** The display face as a data: URL, read once. */
+function displayFont(): Promise<string> {
+  fontUrl ??= Bun.file(resolve(PUBLIC_DIR, "fonts/departure-mono-latin-400-normal.woff2"))
+    .bytes()
+    .then((b) => `data:font/woff2;base64,${Buffer.from(b).toString("base64")}`);
+  return fontUrl;
+}
+
+function handleMeetBranding(fqn: string | null): Response {
+  const room = roomOf(fqn);
+  const publicUrl = config.manage?.publicUrl ?? "https://schedule.theor.net";
+  const res = json(branding(publicUrl, room, room && store ? store.byRoom(room) : null));
+  if (config.jitsi) res.headers.set("Access-Control-Allow-Origin", new URL(config.jitsi.url).origin);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+async function handleMeetSky(name: string): Promise<Response> {
+  const room = roomOf(name);
+  const row = room && store ? store.byRoom(room) : null;
+  if (!row || row.status !== "CONFIRMED") return error("Not found", 404);
+  const svg = skySvg({
+    start: Date.parse(row.booking.start),
+    end: Date.parse(row.booking.end),
+    guest: row.guestPlace,
+    owner: config.schedule.place,
+    ownerName: config.schedule.ownerName,
+    font: await displayFont(),
+  });
+  return new Response(svg, {
+    headers: { "Content-Type": "image/svg+xml", "Cache-Control": "private, max-age=3600" },
+  });
 }
 
 async function handleBook(req: Request): Promise<Response> {
@@ -160,24 +241,27 @@ async function handleBook(req: Request): Promise<Response> {
       end: slotEnd.toISOString(),
       room: config.jitsi ? newRoomName() : undefined,
     };
-    const links = linksFor(booking);
-    await putEvent(config, booking.id, bookingEvent(config, booking, links), "create");
-
-    await fileNotice(
-      bookedNotice({
-        guestName: name,
-        guestEmail: email,
-        start: booking.start,
-        end: booking.end,
-        notes: booking.notes,
-        callLink: links.callLink,
-      }),
+    await withLock(booking.id, () =>
+      applyChange(
+        {
+          kind: "booked",
+          by: "guest",
+          after: {
+            booking,
+            guestPlace: guestPlace(body.timeZone, zones),
+            sequence: eventSequence(),
+            status: "CONFIRMED",
+            agent: AGENT,
+          },
+        },
+        "create",
+      ),
     );
 
     return json({
       success: true,
       message: "Booking confirmed!",
-      manageUrl: links.manageUrl ?? null,
+      manageUrl: linksFor(config, booking).manageUrl ?? null,
     });
   } catch (e) {
     console.error("Booking error:", e);
@@ -190,30 +274,38 @@ async function handleCancel(req: Request): Promise<Response> {
   if (body instanceof Response) return body;
   const link = openToken(body.token);
   if (!link) return error(LINK_INVALID, 403);
+  return withLock(link.id, () => cancel(link, body));
+}
 
+/** The guest's place: from this request, else as they last reported it. */
+function placeFor(id: string, timeZone: unknown) {
+  return guestPlace(timeZone, zones) ?? store?.get(id)?.guestPlace ?? null;
+}
+
+/** SEQUENCE above both the stored event's and the last one the guest was sent. */
+function sequenceAfter(id: string, stored: number): number {
+  return nextSequence(Math.max(stored, store?.get(id)?.sequence ?? 0));
+}
+
+async function cancel(link: Booking, body: Record<string, any>): Promise<Response> {
   try {
     const state = await getEvent(config, link.id);
     if (state.status === "CANCELLED")
       return json({ success: true, message: "Booking cancelled." });
 
-    const booking = withCurrentTimes(link, state);
-    await putEvent(
-      config,
-      booking.id,
-      bookingEvent(config, booking, {
-        cancelled: true,
-        sequence: nextSequence(state.sequence),
-      }),
+    await applyChange(
+      {
+        kind: "cancelled",
+        by: "guest",
+        after: {
+          booking: withCurrentTimes(link, state),
+          guestPlace: placeFor(link.id, body.timeZone),
+          sequence: sequenceAfter(link.id, state.sequence),
+          status: "CANCELLED",
+          agent: scheduleAgent(state.ics, link.email) ?? AGENT,
+        },
+      },
       "update",
-    );
-
-    await fileNotice(
-      cancelledNotice({
-        guestName: booking.name,
-        guestEmail: booking.email,
-        start: booking.start,
-        end: booking.end,
-      }),
     );
     return json({ success: true, message: "Booking cancelled." });
   } catch (e) {
@@ -229,7 +321,10 @@ async function handleReschedule(req: Request): Promise<Response> {
   const link = openToken(body.token);
   if (!link) return error(LINK_INVALID, 403);
   if (typeof body.slot !== "string") return error("Missing required field: slot");
+  return withLock(link.id, () => reschedule(link, body));
+}
 
+async function reschedule(link: Booking, body: Record<string, any>): Promise<Response> {
   try {
     const state = await getEvent(config, link.id);
     if (state.status === "CANCELLED") return error(BOOKING_CANCELLED, 409);
@@ -259,29 +354,27 @@ async function handleReschedule(req: Request): Promise<Response> {
       start: slotStart.toISOString(),
       end: slotEnd.toISOString(),
     };
-    const links = linksFor(moved);
-    await putEvent(
-      config,
-      moved.id,
-      bookingEvent(config, moved, { ...links, sequence: nextSequence(state.sequence) }),
+    await applyChange(
+      {
+        kind: "moved",
+        by: "guest",
+        previous: own,
+        after: {
+          booking: moved,
+          guestPlace: placeFor(moved.id, body.timeZone),
+          sequence: sequenceAfter(moved.id, state.sequence),
+          status: "CONFIRMED",
+          agent: scheduleAgent(state.ics, moved.email) ?? AGENT,
+        },
+      },
       "update",
-    );
-
-    await fileNotice(
-      movedNotice({
-        guestName: moved.name,
-        guestEmail: moved.email,
-        from: own,
-        to: { start: moved.start, end: moved.end },
-        callLink: links.callLink,
-      }),
     );
     return json({
       success: true,
       message: "Booking moved!",
       start: moved.start,
       end: moved.end,
-      manageUrl: links.manageUrl ?? null,
+      manageUrl: linksFor(config, moved).manageUrl ?? null,
     });
   } catch (e) {
     if (e instanceof EventGoneError) return error(BOOKING_GONE, 410);
@@ -379,6 +472,13 @@ const server = Bun.serve({
     if (url.pathname === "/api/reschedule" && req.method === "POST" && config.manage)
       return handleReschedule(req);
 
+    if (url.pathname === "/api/invite.ics" && req.method === "GET" && config.manage)
+      return handleInviteFile(url.searchParams.get("t"));
+    if (url.pathname === "/api/meet-branding" && req.method === "GET")
+      return handleMeetBranding(url.searchParams.get("conferenceFqn"));
+    const sky = /^\/api\/meet-sky\/([a-z0-9]+)\.svg$/.exec(url.pathname);
+    if (sky && req.method === "GET") return handleMeetSky(sky[1]);
+
     // Static file serving
     const filePath = isPagePath(url.pathname) ? "/index.html" : url.pathname;
     const resolved = resolve(PUBLIC_DIR, "." + filePath);
@@ -395,3 +495,34 @@ const server = Bun.serve({
 });
 
 console.log(`schedule.theor.net running on http://localhost:${server.port}`);
+
+if (store) {
+  const CHECK_MS = 60_000;
+  const FLUSH_MS = 15_000;
+  let stopping = false;
+  let timer: Timer;
+  const check = async () => {
+    try {
+      await checkCalendar(config, store);
+      store.prune();
+    } catch (e) {
+      console.error("Calendar check failed:", e);
+    }
+    flush();
+    if (!stopping) timer = setTimeout(check, CHECK_MS);
+  };
+  timer = setTimeout(check, 1000);
+  const flusher = setInterval(flush, FLUSH_MS);
+
+  const stop = async () => {
+    if (stopping) return;
+    stopping = true;
+    clearTimeout(timer);
+    clearInterval(flusher);
+    // Let requests finish. Mail left in the outbox goes out after the restart.
+    await Promise.race([server.stop(), Bun.sleep(8000)]);
+    process.exit(0);
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+}

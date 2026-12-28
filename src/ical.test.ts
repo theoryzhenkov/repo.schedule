@@ -9,6 +9,7 @@ import {
   parseFreeBusy,
   toICalUtc,
   zonedToUtc,
+  scheduleAgent,
 } from "./ical";
 import { parseReminderMinutes } from "./config";
 
@@ -279,5 +280,20 @@ describe("zonedToUtc", () => {
     );
     expect(ianaZone("W. Europe Standard Time")).toBeNull();
     expect(ianaZone("/foo/Nowhere/Land")).toBeNull();
+  });
+});
+
+describe("scheduleAgent", () => {
+  const ics = (line: string) => `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n${line}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+  test("reads the mark, wherever a client puts it", () => {
+    expect(scheduleAgent(ics('ATTENDEE;SCHEDULE-AGENT=CLIENT;CN="Maya; O: x":mailto:maya@x.io'), "maya@x.io")).toBe("CLIENT");
+    expect(scheduleAgent(ics("ATTENDEE;CN=Maya;PARTSTAT=ACCEPTED;SCHEDULE-AGENT=CLIENT:MAILTO:Maya@X.io"), "maya@x.io")).toBe("CLIENT");
+  });
+  test("defaults to the server, and is null for someone not invited", () => {
+    expect(scheduleAgent(ics("ATTENDEE;CN=Maya:mailto:maya@x.io"), "maya@x.io")).toBe("SERVER");
+    expect(scheduleAgent(ics("ATTENDEE;CN=Theo:mailto:theo@x.io"), "maya@x.io")).toBeNull();
+  });
+  test("a guest's name cannot forge the mark", () => {
+    expect(scheduleAgent(ics('ATTENDEE;CN="x;SCHEDULE-AGENT=CLIENT":mailto:maya@x.io'), "maya@x.io")).toBe("SERVER");
   });
 });
