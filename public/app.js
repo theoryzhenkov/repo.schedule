@@ -536,7 +536,7 @@ function viewDay(d) {
       heat(el, S.sel ? S.sel.dur : 0);
       if (!S.sel) {
         T.className = "t idle";
-        T.innerHTML = `Drag across the green<small>${S.config.minDuration === S.config.maxDuration ? "tap to place" : `${durShort(S.config.minDuration)} to ${durShort(S.config.maxDuration)} · tap for ${durShort(S.config.minDuration)}`}</small>`;
+        T.innerHTML = "";
         go.setAttribute("aria-disabled", "true"); go.style.opacity = ".35";
       } else {
         const a = at(S.sel.start), z = at(S.sel.start + S.sel.dur);
