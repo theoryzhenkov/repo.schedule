@@ -210,7 +210,7 @@ export function renderMail(v: MailView): RenderedMail {
     ...(v.previous ? [`Was: ${w.was}`] : []),
     "",
     w.lede,
-    ...(v.notes ? ["", `Notes: ${v.notes}`] : []),
+    ...(v.notes ? ["", `You agreed to talk about: ${v.notes}`] : []),
     ...(!cancelled && v.callLink ? ["", `Join the call: ${v.callLink}`] : []),
     ...(!cancelled && v.manageUrl && v.audience === "guest" ? [`Reschedule or cancel: ${v.manageUrl}`] : []),
     ...(cancelled && v.audience === "guest" ? ["", `Book a new time: ${v.publicUrl}`] : []),
@@ -265,7 +265,7 @@ body{margin:0;padding:0;background:${L.bg}}
 ${v.previous ? `<p class="t3" style="margin:6px 0 0;font-size:14px;color:${L.ink3}">Was <span style="text-decoration:line-through">${esc(w.was)}</span></p>` : ""}
 ${isoKey(v.start, v.end)}
 <p class="t2" style="margin:26px 0 0;font-size:16px;line-height:1.5;color:${L.ink2}">${esc(w.lede)}${!cancelled ? ` ${esc(w.otherLine)}.` : ""}</p>
-${v.notes ? `<p class="t2" style="margin:12px 0 0;font-size:16px;line-height:1.5;color:${L.ink2}">&ldquo;${esc(v.notes)}&rdquo;</p>` : ""}
+${v.notes ? `<p class="t2" style="margin:12px 0 0;font-size:16px;line-height:1.5;color:${L.ink2}">You agreed to talk about &ldquo;${esc(v.notes)}&rdquo;.</p>` : ""}
 ${actions}
 
 <div style="margin-top:36px">${skies(v, w.s, w.e, v.audience)}</div>
