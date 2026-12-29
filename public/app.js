@@ -49,7 +49,6 @@ function formatRange(a, z, tz) {
 }
 /** "45 min", "2 h", "2 h 15 min" */
 const durShort = (m) => [m >= 60 && `${Math.floor(m / 60)} h`, m % 60 && `${m % 60} min`].filter(Boolean).join(" ");
-const durLong = (m) => (m >= 60 && m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minutes`);
 /**
  * A long call is a big ask, and looks like one: green up to an hour, through
  * ochre and orange, to red at eight. Fills carry the cream text at 4.5:1 or
@@ -71,10 +70,6 @@ function heat(el, m) {
   el.style.setProperty("--accent-hi", c.line);
 }
 const minutesOf = (a, z) => Math.round((Date.parse(z) - Date.parse(a)) / 60000);
-function durText() {
-  const { minDuration: a, maxDuration: b } = S.config;
-  return a === b ? `A call, ${durLong(a)}.` : `A call, ${durLong(a)} to ${durLong(b)}.`;
-}
 
 /* ---------------- availability ---------------- */
 function busyOf(d) { const b = S.busy.get(d); return Array.isArray(b) ? b : null; }
@@ -172,7 +167,7 @@ function viewDays() {
       <div class="intro">
         ${S.moving ? `<p class="moving mono">Moving your call · was ${esc(dayLabel(Date.parse(S.booking.start), youTZ()))}, ${hm(Date.parse(S.booking.start), youTZ())}</p>` : ""}
         <h1 class="display">${type ? esc(type.title) : `Find a time<br>with ${esc(firstName())}.`}</h1>
-        <p class="lede">${type?.description ? esc(type.description) + " " : ""}${durText()}</p>
+        ${type?.description ? `<p class="lede">${esc(type.description)}</p>` : ""}
         <p class="where mono">You · <b>${esc(S.you.city)} ${offset(t0, youTZ())}</b><br>${esc(firstName())} · <b>${esc(theoName())} ${offset(t0, theoTZ())}</b></p>
         ${S.moving ? `<p class="where mono"><a class="sweep" href="#" id="keep">&lt; Keep the current time</a></p>` : ""}
       </div>
@@ -406,7 +401,7 @@ function viewDay(d) {
       <div class="dayhead"><h1 class="display">${title}</h1>
         <div class="meta mono">${weekCode(d)}<br>${prev ? `<a class="sweep" href="#" data-go="${prev}">&lt; ${dayLabel(base(prev) + 43200e3, "UTC").slice(0, 6).trim()}</a>` : ""} &nbsp; ${next ? `<a class="sweep" href="#" data-go="${next}">${dayLabel(base(next) + 43200e3, "UTC").slice(0, 6).trim()} &gt;</a>` : ""}</div></div>
       <div id="ins"></div>
-      <p class="legend mono"><span>Green is open · drag across it, or tab in and use ← → (shift resizes)</span><span>${esc(firstName())}'s hours ${baseE - s >= 1440 ? "00:00–24:00" : `${utcHM(s)}–${utcHM(baseE)}`} UTC · ${S.config.minDuration === S.config.maxDuration ? durShort(S.config.minDuration) : durShort(S.config.minDuration) + " to " + durShort(S.config.maxDuration)}</span></p>
+      <p class="legend mono"><span>${esc(firstName())}'s hours ${baseE - s >= 1440 ? "00:00–24:00" : `${utcHM(s)}–${utcHM(baseE)}`} UTC · ${S.config.minDuration === S.config.maxDuration ? durShort(S.config.minDuration) : durShort(S.config.minDuration) + " to " + durShort(S.config.maxDuration)}</span></p>
       <div class="commit"><div class="t" id="t" aria-live="polite"></div><button class="flood" id="go">${S.moving ? "Move here" : "Continue"} <span class="arr">→</span></button></div></section>`);
     main.append(el);
     el.querySelector("#all").addEventListener("click", (ev) => { ev.preventDefault(); viewDays(); });
@@ -609,9 +604,9 @@ function viewForm(errorHtml = "") {
         ? `<form class="sentence" id="f" novalidate><p>Move your call with ${esc(firstName())} to <b style="color:var(--ink);font-weight:400">${esc(when)}</b>?</p>
             <div class="go"><button class="flood" id="sub" type="submit">Move it <span class="arr">→</span></button><span class="err" id="err" role="alert">${errorHtml}</span></div></form>`
         : `<form class="sentence" id="f" novalidate>
-            <label>My name is <input id="name" autocomplete="name" required maxlength="200" placeholder="your name" /></label><span class="p">,</span><br>
-            <label>send the invite to <input id="email" type="email" autocomplete="email" required maxlength="200" placeholder="you@example.com" /></label><span class="p">.</span><br>
-            <label>We'll talk about <input id="notes" maxlength="2000" placeholder="anything" /> <span class="opt">optional</span></label>
+            <label>My name is <input id="name" autocomplete="name" required maxlength="200" placeholder="your name" /><span class="req" aria-hidden="true">*</span></label><span class="p">,</span><br>
+            <label>send the invite to <input id="email" type="email" autocomplete="email" required maxlength="200" placeholder="you@example.com" /><span class="req" aria-hidden="true">*</span></label><span class="p">.</span><br>
+            <label>We'll talk about <input id="notes" maxlength="2000" placeholder="anything" /></label>
             <div class="go"><button class="flood" id="sub" type="submit">Book ${esc(dayLabel(a, youTZ()).slice(0, 6).trim())}, ${hm(a, youTZ())} <span class="arr">→</span></button><span class="err" id="err" role="alert">${errorHtml}</span></div></form>`}
       </section>`);
     main.append(el);
@@ -621,7 +616,7 @@ function viewForm(errorHtml = "") {
     el.querySelector("#err").addEventListener("click", (ev) => { if (ev.target.id === "repick") { ev.preventDefault(); S.busy.delete(d); S.sel = null; viewDay(d); } });
     // The held minutes, across both skies, at the foot of the page.
     if (!mobile()) {
-      const held = h(`<div class="held"><span class="k">Held · not booked yet</span><canvas aria-hidden="true"></canvas></div>`);
+      const held = h(`<div class="held"><canvas aria-hidden="true"></canvas></div>`);
       main.append(held);
       const C = colors(), call = durColor(S.sel.dur).line;
       const winStart = z > base(d) + DAY ? Math.floor((a - 6 * 3600000) / 3600000) * 3600000 : base(d);

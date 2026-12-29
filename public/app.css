@@ -153,7 +153,7 @@ main:focus { outline: none; }
 .ghost { position: absolute; pointer-events: none; border: 1px dashed var(--ink-2); }
 .ghost span { position: absolute; top: 4px; left: 6px; font: 10px var(--mono); color: var(--ink-2); text-transform: uppercase; -webkit-font-smoothing: none; white-space: nowrap; }
 .tmid { position: absolute; pointer-events: none; width: 1px; background: var(--ink-4); opacity: .7; }
-.legend { margin-top: 14px; font-size: 11px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.legend { margin-top: 14px; font-size: 11px; color: var(--ink-3); display: flex; justify-content: flex-end; gap: 20px; flex-wrap: wrap; }
 .commit { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 26px; }
 .commit .flood { flex-shrink: 0; }
 .commit .t { min-width: 0; font-size: 58px; font-weight: 500; line-height: 1; letter-spacing: -0.02em; }
@@ -181,7 +181,7 @@ main:focus { outline: none; }
 .sentence input { field-sizing: content; min-width: 3ch; max-width: 100%; font: inherit; color: var(--ink); background: transparent; border: none; border-bottom: 1px solid var(--ink-4); padding: 0 2px; outline: none; border-radius: 0; }
 .sentence input:focus { border-bottom-color: var(--accent-hi); }
 .sentence input::placeholder { color: var(--ink-4); }
-.sentence .opt { font: 11px var(--mono); color: var(--ink-3); vertical-align: 6px; -webkit-font-smoothing: none; text-transform: uppercase; }
+.sentence .req { font: 16px var(--mono); color: var(--accent-hi); vertical-align: 10px; margin-left: 2px; -webkit-font-smoothing: none; }
 .form .go { margin-top: 44px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 .form .err { font-size: 15px; color: var(--danger); }
 .form .err a, .form .err button { color: var(--ink); }
