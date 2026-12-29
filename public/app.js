@@ -37,8 +37,16 @@ const deg = (a) => (a < 0 ? "\u2212" : "") + Math.abs(Math.round(a)) + "\u00b0";
 const youTZ = () => S.you.timeZone;
 const theoTZ = () => (S.theo ? S.theo.timeZone : "UTC");
 const theoName = () => (S.theo ? S.theo.city : "UTC");
-const rangeOf = () => ({ s: mins(S.config.workingHoursStart), e: mins(S.config.workingHoursEnd), step: S.config.slotStepMinutes });
+const rangeOf = () => {
+  const s = mins(S.config.workingHoursStart), rawE = mins(S.config.workingHoursEnd);
+  return { s, e: rawE <= s ? rawE + 1440 : rawE, step: S.config.slotStepMinutes };
+};
 const isWorkday = (d) => S.config.workingDays.includes(new Date(base(d)).getUTCDay());
+/** "16:00–18:00", or "22:00–02:00 (Tue 29)" when a call crosses midnight. */
+function formatRange(a, z, tz) {
+  const d0 = dayLabel(a, tz), d1 = dayLabel(z - 1, tz);
+  return d0 === d1 ? `${hm(a, tz)}–${hm(z, tz)}` : `${hm(a, tz)}–${hm(z, tz)} (${d1.slice(0, 6).trim()})`;
+}
 /** "45 min", "2 h", "2 h 15 min" */
 const durShort = (m) => [m >= 60 && `${Math.floor(m / 60)} h`, m % 60 && `${m % 60} min`].filter(Boolean).join(" ");
 const durLong = (m) => (m >= 60 && m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minutes`);
@@ -70,20 +78,47 @@ function durText() {
 
 /* ---------------- availability ---------------- */
 function busyOf(d) { const b = S.busy.get(d); return Array.isArray(b) ? b : null; }
-function isFree(d, m) {
-  const { s, e, step } = rangeOf();
-  const t = base(d) + m * 60000, t2 = t + step * 60000;
-  const b = busyOf(d);
-  return !!b && m >= s && m < e && t >= now() && isWorkday(d) && !b.some((x) => t < x.end && t2 > x.start);
+/** Whether instant tMs falls inside any working day's window (including wrap-around tails). */
+function inWorkingHours(tMs) {
+  const { s, e } = rangeOf();
+  const d0 = ds(tMs), b0 = base(d0);
+  if (isWorkday(d0) && tMs >= b0 + s * 60000 && tMs < b0 + e * 60000) return true;
+  if (e > 1440) {
+    const dp = addDays(d0, -1), bp = base(dp);
+    if (isWorkday(dp) && tMs >= bp + s * 60000 && tMs < bp + e * 60000) return true;
+  }
+  return false;
 }
-function fits(d, start, dur) {
-  const { s, e, step } = rangeOf();
-  if (start < s || start + dur > e) return false;
-  for (let m = start; m < start + dur; m += step) if (!isFree(d, m)) return false;
+function isStepFree(tMs) {
+  const { step } = rangeOf(), d0 = ds(tMs), b = busyOf(d0);
+  if (!b || tMs < now() || !inWorkingHours(tMs)) return false;
+  const t2 = tMs + step * 60000;
+  return !b.some((x) => tMs < x.end && t2 > x.start);
+}
+function isFree(d, m) { return isStepFree(base(d) + m * 60000); }
+function fitsMs(startMs, dur) {
+  const { step } = rangeOf();
+  for (let t = startMs; t < startMs + dur * 60000; t += step * 60000) if (!isStepFree(t)) return false;
   return true;
 }
+function fits(d, start, dur) { return fitsMs(base(d) + start * 60000, dur); }
 function freeMinutes(d) { const { s, e, step } = rangeOf(); let n = 0; for (let m = s; m < e; m += step) if (isFree(d, m)) n += step; return n; }
 function lastDay() { return addDays(todayDs(), S.config.maxDaysAhead); }
+/** Whether day d's working window connects seamlessly into day d+1's working window. */
+function isContinuous(d) {
+  const { s, e } = rangeOf();
+  return e - s >= 1440 && isWorkday(addDays(d, 1));
+}
+/** Right edge (in minutes from base(d)) of the zoomed-in day view. */
+function daySpanEnd(d) {
+  const { e } = rangeOf();
+  return isContinuous(d) ? e + Math.min(S.config.maxDuration, 480) : e;
+}
+/** Busy periods affecting [startMs, endMs), spanning two UTC days when needed. */
+function busyAt(tMs) {
+  const b = busyOf(ds(tMs));
+  return b ? b.some((p) => tMs < p.end && tMs + 60000 > p.start) : false;
+}
 
 async function loadBusy(from, to) {
   // /api/busy takes up to 7 days at a time.
@@ -126,26 +161,13 @@ function hoursText(m) {
   const half = Math.round(m / 30) / 2;
   return `${Math.floor(half) || ""}${half % 1 ? "½" : ""} h`;
 }
-/** Free stretches of a day, as [from, to) minutes. */
-function freeSpans(d) {
-  const { s, e, step } = rangeOf(), out = [];
-  for (let m = s; m < e; m += step) {
-    if (!isFree(d, m)) continue;
-    const last = out[out.length - 1];
-    if (last && last[1] === m) last[1] = m + step;
-    else out.push([m, m + step]);
-  }
-  return out;
-}
-/** Open a day with a start already placed. */
-function openAt(d, m) { S.day = d; S.sel = { start: m, dur: S.config.minDuration }; viewDay(d); }
 
 function viewDays() {
   show("days", () => {
     const type = S.config.type, t0 = now();
     const { s, e, step } = rangeOf(), span = e - s;
     const pct = (m) => `${((m - s) / span) * 100}%`;
-    const first = todayDs();
+    const first = todayDs(), minD = S.config.minDuration, maxD = S.config.maxDuration;
     const el = h(`<section class="days">
       <div class="intro">
         ${S.moving ? `<p class="moving mono">Moving your call · was ${esc(dayLabel(Date.parse(S.booking.start), youTZ()))}, ${hm(Date.parse(S.booking.start), youTZ())}</p>` : ""}
@@ -154,65 +176,209 @@ function viewDays() {
         <p class="where mono">You · <b>${esc(S.you.city)} ${offset(t0, youTZ())}</b><br>${esc(firstName())} · <b>${esc(theoName())} ${offset(t0, theoTZ())}</b></p>
         ${S.moving ? `<p class="where mono"><a class="sweep" href="#" id="keep">&lt; Keep the current time</a></p>` : ""}
       </div>
-      <div class="list" id="list"><div class="axis mono"><div class="hours"></div></div></div></section>`);
+      <div class="list" id="list"><div class="axis mono"><div class="hours"></div></div></div>
+      <div class="dock" id="dock" hidden>
+        <div class="t" id="dt" aria-live="polite"></div>
+        <div class="acts"><a class="zoom mono sweep" href="#" id="zoom">Zoom in</a><button class="flood" id="go">${S.moving ? "Move here" : "Continue"} <span class="arr">→</span></button></div>
+      </div></section>`);
     main.append(el);
     el.querySelector("#keep")?.addEventListener("click", (ev) => { ev.preventDefault(); S.moving = false; S.busy.clear(); viewManage(); });
-    const list = el.querySelector("#list"), hours = el.querySelector(".hours");
+    el.querySelector("#go").addEventListener("click", () => { if (S.sel) viewForm(); });
+    el.querySelector("#zoom").addEventListener("click", (ev) => { ev.preventDefault(); if (S.day) viewDay(S.day); });
+
+    const list = el.querySelector("#list"), hours = el.querySelector(".hours"), dock = el.querySelector("#dock");
     // Theo's bookable window, on the guest's clock.
-    for (let m = Math.ceil(s / 60) * 60; m <= e; m += mobile() ? 240 : 120) hours.append(h(`<span style="left:${pct(m)}">${hm(base(first) + m * 60000, youTZ())}</span>`));
+    const hourStep = span > 960 ? (mobile() ? 360 : 180) : (mobile() ? 240 : 120);
+    for (let m = Math.ceil(s / 60) * 60; m <= e; m += hourStep) hours.append(h(`<span style="left:${pct(m)}">${hm(base(first) + m * 60000, youTZ())}</span>`));
     const rows = [];
     for (let d = first, gap = false; d <= lastDay(); d = addDays(d, 1)) {
       if (!isWorkday(d)) { gap = rows.length > 0; continue; }
-      const row = h(`<button type="button" class="row${gap ? " after" : ""}" data-ds="${d}" disabled><span class="lbl mono">${dayLabel(base(d) + s * 60000, youTZ())}</span><span class="bar"><canvas aria-hidden="true"></canvas></span></button>`);
+      const row = h(`<div class="row${gap ? " after" : ""}" data-ds="${d}">
+        <button type="button" class="lbl mono" disabled>${dayLabel(base(d) + s * 60000, youTZ())}</button>
+        <div class="bar" tabindex="0" role="slider"><canvas aria-hidden="true"></canvas></div>
+      </div>`);
       list.append(row); rows.push(row);
       gap = false;
     }
+
+    const paintSel = () => {
+      for (const r of rows) for (const x of r.querySelectorAll(".dsel")) x.remove();
+      heat(el, S.sel ? S.sel.dur : 0);
+      if (!S.sel || !S.day) { dock.hidden = true; return; }
+      const selA = base(S.day) + S.sel.start * 60000, selZ = selA + S.sel.dur * 60000;
+      for (const row of rows) {
+        const d = row.dataset.ds, rA = base(d) + s * 60000, rZ = base(d) + e * 60000;
+        const ovA = Math.max(selA, rA), ovZ = Math.min(selZ, rZ);
+        if (ovA >= ovZ) continue;
+        const bar = row.querySelector(".bar");
+        const leftPct = ((ovA - rA) / (rZ - rA)) * 100, widthPct = ((ovZ - ovA) / (rZ - rA)) * 100;
+        const contL = ovA > selA, contR = ovZ < selZ;
+        const seg = h(`<div class="dsel${contL ? " cont-l" : ""}${contR ? " cont-r" : ""}" style="left:${leftPct}%;width:${widthPct}%"></div>`);
+        bar.append(seg);
+        if (!contL && seg.clientWidth > 52) {
+          seg.innerHTML = seg.clientWidth > 125 ? `${hm(selA, youTZ())}<small>${durShort(S.sel.dur)}</small>` : hm(selA, youTZ());
+        }
+      }
+      dock.hidden = false;
+      el.querySelector("#dt").innerHTML = `${esc(dayLabel(selA, youTZ()))} · ${formatRange(selA, selZ, youTZ())}<span class="u">your time</span><small>${durShort(S.sel.dur)} · ${utcHM(S.sel.start)}–${utcHM(S.sel.start + S.sel.dur)} UTC · ${hm(selA, theoTZ())} for ${esc(firstName())}</small>`;
+    };
+
     const paint = () => {
       const C = colors();
       for (const row of rows) {
-        const d = row.dataset.ds, b = S.busy.get(d), bar = row.querySelector(".bar"), name = row.querySelector(".lbl").textContent;
-        for (const x of bar.querySelectorAll(".free, .now, .note")) x.remove();
-        const free = Array.isArray(b) ? freeMinutes(d) : 0;
-        row.disabled = !free && b !== "error";
+        const d = row.dataset.ds, b = S.busy.get(d), bar = row.querySelector(".bar"), lbl = row.querySelector(".lbl"), name = lbl.textContent;
+        for (const x of bar.querySelectorAll(".now, .note, .mid")) x.remove();
+        const ready = Array.isArray(b) && (e <= 1440 || Array.isArray(S.busy.get(addDays(d, 1))));
+        const err = b === "error" || (e > 1440 && S.busy.get(addDays(d, 1)) === "error");
+        const free = ready ? freeMinutes(d) : 0;
+        lbl.disabled = !free && !err;
         row.classList.toggle("open", free > 0);
-        row.classList.toggle("full", Array.isArray(b) && !free);
-        row.setAttribute("aria-label", `${name}, ${b === undefined ? "loading" : b === "error" ? "couldn't be read, try again" : free ? hoursText(free) + " open" : "full"}`);
-        dither(row.querySelector("canvas"), (u) => ({ v: light(sunAlt(base(d) + (s + u * span) * 60000, S.you.lat, S.you.lon)) * 0.5, c: C.skyList }));
-        if (b === "error") bar.append(h(`<span class="note mono">Couldn't read this day. Try again</span>`));
-        for (const [a, z] of free ? freeSpans(d) : []) bar.append(h(`<i class="free" style="left:${pct(a)};width:${((z - a) / span) * 100}%"></i>`));
+        row.classList.toggle("full", ready && !free);
+        bar.tabIndex = free > 0 ? 0 : -1;
+        bar.setAttribute("aria-label", `${name}, ${err ? "couldn't be read, try again" : !ready ? "loading" : free ? hoursText(free) + " open" : "full"}`);
+        dither(row.querySelector("canvas"), (u, v) => {
+          const m = s + Math.floor((u * span) / step) * step;
+          const tMs = base(d) + (s + u * span) * 60000;
+          const skyV = light(sunAlt(tMs, S.you.lat, S.you.lon)) * 0.5;
+          if (v >= 0.16 && v <= 0.84) {
+            if (ready && isFree(d, m)) return { v: 0.42, c: C.green };
+            if (ready && busyAt(base(d) + m * 60000) && Math.abs(v - 0.5) < 0.03) return { v: 1, c: C.ink4 };
+            return { v: skyV * 0.28, c: C.skyList };
+          }
+          return { v: skyV, c: C.skyList };
+        });
+        if (err) bar.append(h(`<span class="note mono">Couldn't read this day. Try again</span>`));
+        // Subtle midnight divider if UTC midnight falls inside this row's window.
+        if (s < 1440 && e > 1440) bar.append(h(`<i class="mid" style="left:${pct(1440)}"></i>`));
         if (d === first) bar.append(h(`<i class="now" data-now="calc(100% * ($ - ${s}) / ${span})"></i>`));
       }
       tickClock();
+      paintSel();
     };
-    // With a mouse, a bar reads out the time under the pointer, and a click takes it.
-    const tip = h(`<span class="tip" hidden></span>`);
-    const startAt = (ev, row) => {
-      const r = row.querySelector(".bar").getBoundingClientRect(), u = (ev.clientX - r.left) / r.width;
-      if (u < 0 || u >= 1) return null;
+
+    // Map pointer (x, y) to a snapped UTC timestamp on the hovered row.
+    const rowAtY = (y) => {
+      let best = null, bestDist = Infinity;
+      for (const r of rows) {
+        const rect = r.getBoundingClientRect();
+        if (y >= rect.top && y <= rect.bottom) return r;
+        const dist = y < rect.top ? rect.top - y : y - rect.bottom;
+        if (dist < bestDist) { bestDist = dist; best = r; }
+      }
+      return best;
+    };
+    const timeAt = (ev, row) => {
+      const r = row.querySelector(".bar").getBoundingClientRect();
+      const u = Math.max(0, Math.min(0.9999, (ev.clientX - r.left) / r.width));
       const m = s + Math.floor((u * span) / step) * step;
-      return fits(row.dataset.ds, m, S.config.minDuration) ? m : null;
+      return base(row.dataset.ds) + m * 60000;
     };
+    const rowForMs = (tMs) => {
+      for (const r of rows) {
+        const d = r.dataset.ds, rA = base(d) + s * 60000, rZ = base(d) + e * 60000;
+        if (tMs >= rA && tMs < rZ) return d;
+      }
+      return ds(tMs);
+    };
+
+    // Click a row to open the zoomed-in day view; drag across open time as a shortcut to select directly.
+    let drag = null; // { anchorMs, startX, startY, day, moved }
+    list.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || ev.target.closest(".lbl")) return;
+      const note = ev.target.closest(".note");
+      if (note) { load(); return; }
+      const bar = ev.target.closest(".row.open .bar");
+      if (!bar) return;
+      const row = bar.closest(".row");
+      const tMs = timeAt(ev, row);
+      drag = { anchorMs: fitsMs(tMs, step) ? tMs : null, startX: ev.clientX, startY: ev.clientY, day: row.dataset.ds, moved: false };
+      list.setPointerCapture(ev.pointerId);
+    });
     list.addEventListener("pointermove", (ev) => {
-      const row = ev.pointerType === "mouse" && ev.target.closest(".row.open"), m = row ? startAt(ev, row) : null;
-      tip.hidden = m === null;
-      if (m === null) return;
-      row.querySelector(".bar").append(tip);
-      tip.style.left = pct(m);
-      tip.textContent = hm(base(row.dataset.ds) + m * 60000, youTZ());
-    });
-    list.addEventListener("pointerleave", () => { tip.hidden = true; });
-    list.addEventListener("click", (ev) => {
-      const row = ev.target.closest(".row");
+      if (!drag) return;
+      if (!drag.moved) {
+        if (Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) < 6) return;
+        if (drag.anchorMs === null) return;
+        drag.moved = true;
+        list.classList.add("dragging");
+      }
+      const row = rowAtY(ev.clientY);
       if (!row) return;
-      const d = row.dataset.ds;
-      if (S.busy.get(d) === "error") return load();
-      const m = ev.pointerType === "mouse" && ev.detail ? startAt(ev, row) : null;
-      if (m === null) viewDay(d); else openAt(d, m);
+      const curMs = timeAt(ev, row);
+      let aMs = Math.min(drag.anchorMs, curMs), zMs = Math.max(drag.anchorMs, curMs) + step * 60000;
+      let dur = (zMs - aMs) / 60000;
+      if (minD === maxD) {
+        aMs = curMs;
+        dur = minD;
+      } else if (dur > maxD) {
+        dur = maxD;
+        if (curMs >= drag.anchorMs) zMs = aMs + maxD * 60000;
+        else aMs = zMs - maxD * 60000;
+      }
+      if (dur >= minD && dur <= maxD && fitsMs(aMs, dur)) {
+        S.day = rowForMs(aMs);
+        S.sel = { start: (aMs - base(S.day)) / 60000, dur };
+        paintSel();
+      }
     });
+    const endDrag = () => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      list.classList.remove("dragging");
+      if (!d.moved) {
+        viewDay(d.day);
+        return;
+      }
+      if (S.sel && S.sel.dur < minD) S.sel = null;
+      paintSel();
+    };
+    list.addEventListener("pointerup", endDrag);
+    list.addEventListener("pointercancel", () => { drag = null; list.classList.remove("dragging"); });
+    // Clicking away (or pressing Escape) drops the quick selection.
+    const ac = new AbortController();
+    document.addEventListener("pointerdown", (ev) => {
+      if (!el.isConnected) { ac.abort(); return; }
+      if (!S.sel) return;
+      if (ev.target.closest(".row.open .bar, .row.open .lbl, .dock")) return;
+      S.sel = null;
+      paintSel();
+    }, { signal: ac.signal });
+    document.addEventListener("keydown", (ev) => {
+      if (!el.isConnected) { ac.abort(); return; }
+      if (ev.key === "Escape" && S.sel) { S.sel = null; paintSel(); }
+    }, { signal: ac.signal });
+    list.addEventListener("click", (ev) => {
+      const lbl = ev.target.closest(".lbl");
+      if (!lbl || lbl.disabled) return;
+      const d = lbl.closest(".row").dataset.ds;
+      if (S.busy.get(d) === "error") return load();
+      viewDay(d);
+    });
+    list.addEventListener("keydown", (ev) => {
+      const bar = ev.target.closest(".row.open .bar");
+      if (!bar) return;
+      const d = bar.closest(".row").dataset.ds;
+      if (ev.key === "Enter") { if (S.sel && S.day === d) viewForm(); else viewDay(d); return; }
+      const fwd = ev.key === "ArrowRight" || ev.key === "ArrowDown", back = ev.key === "ArrowLeft" || ev.key === "ArrowUp";
+      if (!fwd && !back) return;
+      ev.preventDefault();
+      let st = S.sel && S.day === d ? S.sel.start : s - step, du = S.sel && S.day === d ? S.sel.dur : minD;
+      const limit = daySpanEnd(d);
+      if (ev.shiftKey && S.sel && S.day === d) du = Math.max(minD, Math.min(maxD, du + (fwd ? step : -step)));
+      else st += fwd ? step : -step;
+      while (st >= s && st + du <= limit && !fits(d, st, du)) st += fwd || ev.shiftKey ? step : -step;
+      if (st >= s && st + du <= limit) { S.day = d; S.sel = { start: st, dur: du }; paintSel(); }
+    });
+
     const load = () => {
+      const tail = addDays(lastDay(), 1);
       for (const r of rows) if (S.busy.get(r.dataset.ds) === "error") S.busy.delete(r.dataset.ds);
+      if (S.busy.get(tail) === "error") S.busy.delete(tail);
       requestAnimationFrame(() => el.isConnected && paint());
-      if (rows.some((r) => !S.busy.has(r.dataset.ds))) loadBusy(first, lastDay()).then(() => S.view === "days" && el.isConnected && paint());
+      if (rows.some((r) => !S.busy.has(r.dataset.ds)) || !S.busy.has(tail)) {
+        loadBusy(first, tail).then(() => S.view === "days" && el.isConnected && paint());
+      }
     };
     load();
   });
@@ -228,8 +394,8 @@ function viewDay(d) {
   if (S.day !== d) S.sel = null;
   S.day = d;
   show("day", () => {
-    const { s, e, step } = rangeOf();
-    const span = e - s;
+    const { s, e: baseE, step } = rangeOf();
+    const e = daySpanEnd(d), span = e - s;
     const t0 = base(d) + s * 60000, t1 = base(d) + e * 60000;
     const d0 = dayLabel(t0, youTZ()), d1 = dayLabel(t1 - 60000, youTZ());
     const title = d0 === d1 ? d0 : `${d0.slice(0, 6).trim()}<small> – ${d1}</small>`;
@@ -240,7 +406,7 @@ function viewDay(d) {
       <div class="dayhead"><h1 class="display">${title}</h1>
         <div class="meta mono">${weekCode(d)}<br>${prev ? `<a class="sweep" href="#" data-go="${prev}">&lt; ${dayLabel(base(prev) + 43200e3, "UTC").slice(0, 6).trim()}</a>` : ""} &nbsp; ${next ? `<a class="sweep" href="#" data-go="${next}">${dayLabel(base(next) + 43200e3, "UTC").slice(0, 6).trim()} &gt;</a>` : ""}</div></div>
       <div id="ins"></div>
-      <p class="legend mono"><span>Green is open · drag across it, or tab in and use ← → (shift resizes)</span><span>${esc(firstName())}'s hours ${utcHM(s)}–${utcHM(e)} UTC · ${S.config.minDuration === S.config.maxDuration ? durShort(S.config.minDuration) : durShort(S.config.minDuration) + " to " + durShort(S.config.maxDuration)}</span></p>
+      <p class="legend mono"><span>Green is open · drag across it, or tab in and use ← → (shift resizes)</span><span>${esc(firstName())}'s hours ${baseE - s >= 1440 ? "00:00–24:00" : `${utcHM(s)}–${utcHM(baseE)}`} UTC · ${S.config.minDuration === S.config.maxDuration ? durShort(S.config.minDuration) : durShort(S.config.minDuration) + " to " + durShort(S.config.maxDuration)}</span></p>
       <div class="commit"><div class="t" id="t" aria-live="polite"></div><button class="flood" id="go">${S.moving ? "Move here" : "Continue"} <span class="arr">→</span></button></div></section>`);
     main.append(el);
     el.querySelector("#all").addEventListener("click", (ev) => { ev.preventDefault(); viewDays(); });
@@ -256,9 +422,10 @@ function viewDay(d) {
     let track, place;
 
     if (!vertical) {
+      const hourStep = span > 1200 ? 120 : 60;
       const hourRow = (tz, cls) => {
         const r = h(`<div class="hrs mono ${cls}"></div>`);
-        for (let m = Math.ceil(s / 60) * 60; m <= e; m += 60) r.append(h(`<span style="left:${((m - s) / span) * 100}%">${hourLabel(at(m), tz)}</span>`));
+        for (let m = Math.ceil(s / 60) * 60; m <= e; m += hourStep) r.append(h(`<span style="left:${((m - s) / span) * 100}%">${hourLabel(at(m), tz)}</span>`));
         return r;
       };
       ins.className = "ins";
@@ -334,14 +501,23 @@ function viewDay(d) {
     const over = h(`<div class="over mono" hidden></div>`);
     ins.append(over);
     function paintTrack() {
-      const b = S.busy.get(d);
+      const b = S.busy.get(d), bNext = e > 1440 ? S.busy.get(addDays(d, 1)) : [];
+      const ready = Array.isArray(b) && Array.isArray(bNext);
+      const err = b === "error" || bNext === "error";
       dither(track, (u, v) => {
         const t = vertical ? v : u, x = vertical ? u : v;
         const m = s + Math.floor((t * span) / step) * step;
-        if (isFree(d, m)) return { v: 0.36, c: C.green };
-        if (Array.isArray(b) && b.some((p) => at(m) < p.end && at(m) + 60000 > p.start) && Math.abs(x - 0.5) < 0.012) return { v: 1, c: C.ink4 };
+        if (ready && isFree(d, m)) return { v: 0.36, c: C.green };
+        if (ready && busyAt(at(m)) && Math.abs(x - 0.5) < 0.012) return { v: 1, c: C.ink4 };
         return 0;
       });
+      // Subtle midnight divider when UTC midnight falls inside the track.
+      ins.querySelector(".tmid")?.remove();
+      if (!vertical && s < 1440 && e > 1440) {
+        const mid = h(`<div class="tmid"></div>`);
+        mid.style.cssText = `top:${track.offsetTop}px;height:${track.offsetHeight}px;left:${((1440 - s) / span) * track.offsetWidth}px`;
+        ins.insertBefore(mid, ins.querySelector(".sel"));
+      }
       // The booking being moved, drawn as an outline.
       ins.querySelector(".ghost")?.remove();
       if (S.moving && S.booking && localDateUTC(S.booking.start) === d) {
@@ -355,8 +531,8 @@ function viewDay(d) {
       // Overlay states: reading, error, nothing open.
       over.hidden = true;
       const ov = (html) => { over.innerHTML = html; over.hidden = false; over.style.cssText = vertical ? `top:${track.offsetTop + 40}px` : `top:${track.offsetTop}px;height:${track.offsetHeight}px`; };
-      if (b === undefined) ov(`<span>Reading ${esc(firstName())}'s calendar…</span>`);
-      else if (b === "error") { ov(`<span class="status err">Couldn't read the calendar. <button class="sweep" id="retry">Try again</button></span>`); over.querySelector("#retry").onclick = () => { S.busy.delete(d); load(); }; }
+      if (!ready && !err) ov(`<span>Reading ${esc(firstName())}'s calendar…</span>`);
+      else if (err) { ov(`<span class="status err">Couldn't read the calendar. <button class="sweep" id="retry">Try again</button></span>`); over.querySelector("#retry").onclick = () => { S.busy.delete(d); if (e > 1440) S.busy.delete(addDays(d, 1)); load(); }; }
       else if (!freeMinutes(d)) { const n = nextOpenDay(d); ov(`<span>Nothing open on ${dayLabel(base(d) + 43200e3, "UTC").slice(0, 6).trim()}.</span>${n ? `<a class="sweep" href="#" id="nx">Next: ${dayLabel(base(n) + 43200e3, "UTC").slice(0, 6).trim()} →</a>` : ""}`); over.querySelector("#nx")?.addEventListener("click", (ev) => { ev.preventDefault(); viewDay(n); }); }
       track.setAttribute("aria-label", `Start time on ${dayLabel(base(d) + 43200e3, "UTC")}, in your time`);
     }
@@ -370,9 +546,9 @@ function viewDay(d) {
       } else {
         const a = at(S.sel.start), z = at(S.sel.start + S.sel.dur);
         T.className = "t";
-        T.innerHTML = `${hm(a, youTZ())}–${hm(z, youTZ())}<span class="u">your time</span><small>${durShort(S.sel.dur)} · ${utcHM(S.sel.start)}–${utcHM(S.sel.start + S.sel.dur)} UTC · ${hm(a, theoTZ())} for ${esc(firstName())}</small>`;
+        T.innerHTML = `${formatRange(a, z, youTZ())}<span class="u">your time</span><small>${durShort(S.sel.dur)} · ${utcHM(S.sel.start)}–${utcHM(S.sel.start + S.sel.dur)} UTC · ${hm(a, theoTZ())} for ${esc(firstName())}</small>`;
         go.removeAttribute("aria-disabled"); go.style.opacity = "";
-        track.setAttribute("aria-valuetext", `${hm(a, youTZ())} to ${hm(z, youTZ())} your time`);
+        track.setAttribute("aria-valuetext", `${formatRange(a, z, youTZ())} your time`);
       }
       place();
     }
@@ -386,7 +562,9 @@ function viewDay(d) {
     });
     track.addEventListener("pointermove", (ev) => {
       if (anchor === null || minD === maxD) return;
-      const m = slotAt(ev), a = Math.min(anchor, m), z = Math.max(anchor, m) + step;
+      const m = slotAt(ev);
+      let a = Math.min(anchor, m), z = Math.max(anchor, m) + step;
+      if (z - a > maxD) { if (m >= anchor) z = a + maxD; else a = z - maxD; }
       if (z - a >= minD && z - a <= maxD && fits(d, a, z - a)) { S.sel = { start: a, dur: z - a }; readout(); }
     });
     track.addEventListener("pointerup", () => {
@@ -405,7 +583,14 @@ function viewDay(d) {
       while (st >= s && st + du <= e && !fits(d, st, du)) st += fwd || ev.shiftKey ? step : -step;
       if (st >= s && st + du <= e) { S.sel = { start: st, dur: du }; readout(); }
     });
-    async function load() { paintTrack(); readout(); if (!Array.isArray(S.busy.get(d))) { await loadBusy(d, d); if (S.view === "day" && S.day === d) { paintTrack(); readout(); } } }
+    async function load() {
+      paintTrack(); readout();
+      const loadTo = e > 1440 ? addDays(d, 1) : d;
+      if (!Array.isArray(S.busy.get(d)) || (e > 1440 && !Array.isArray(S.busy.get(loadTo)))) {
+        await loadBusy(d, loadTo);
+        if (S.view === "day" && S.day === d) { paintTrack(); readout(); }
+      }
+    }
     requestAnimationFrame(load);
   });
 }
@@ -439,8 +624,9 @@ function viewForm(errorHtml = "") {
       const held = h(`<div class="held"><span class="k">Held · not booked yet</span><canvas aria-hidden="true"></canvas></div>`);
       main.append(held);
       const C = colors(), call = durColor(S.sel.dur).line;
+      const winStart = z > base(d) + DAY ? Math.floor((a - 6 * 3600000) / 3600000) * 3600000 : base(d);
       requestAnimationFrame(() => dither(held.querySelector("canvas"), (u, v) => {
-        const t = base(d) + u * DAY;
+        const t = winStart + u * DAY;
         if (t >= a && t < z) return { v: 1, c: call };
         const p = v < 0.5 ? S.you : S.theo;
         return p ? { v: light(sunAlt(t, p.lat, p.lon)) * 0.45, c: C.sun } : 0;
@@ -495,6 +681,7 @@ function isoKey(startIso, endIso) {
 /** Both skies over the day of the call, around a horizon; the call as a column. */
 function moment(startIso, endIso, { hollow = false } = {}) {
   const a = Date.parse(startIso), z = Date.parse(endIso), d = ds(a);
+  const winStart = z > base(d) + DAY ? Math.floor((a - 6 * 3600000) / 3600000) * 3600000 : base(d);
   // One band per person: their own sky over their own horizon, labelled like
   // the picker. The call stands as a green column through both.
   const people = [["You", S.you], [firstName(), S.theo]];
@@ -502,13 +689,16 @@ function moment(startIso, endIso, { hollow = false } = {}) {
       <div class="bl mono"><span>${esc(who)} · <b>${esc(p ? p.city : "UTC")}</b></span><span><b>${hm(a, p ? p.timeZone : "UTC")}</b>${p ? ` · sun ${deg(sunAlt(a, p.lat, p.lon))}` : ""}</span></div>
       <canvas aria-hidden="true"></canvas></div>`;
   const el = h(`<div class="moment">${people.map(band).join("")}
-    <div class="ax mono">${[0, 6, 12, 18, 24].map((x) => `<span style="left:${(x / 24) * 100}%${x ? (x === 24 ? ";transform:translateX(-100%)" : "") : ";transform:none"}">${String(x % 24).padStart(2, "0")}${x ? "" : " UTC"}</span>`).join("")}</div></div>`);
+    <div class="ax mono">${[0, 6, 12, 18, 24].map((x) => {
+      const lbl = hm(winStart + x * 3600000, "UTC").slice(0, 2);
+      return `<span style="left:${(x / 24) * 100}%${x ? (x === 24 ? ";transform:translateX(-100%)" : "") : ";transform:none"}">${lbl}${x ? "" : " UTC"}</span>`;
+    }).join("")}</div></div>`);
   requestAnimationFrame(() => {
     const C = colors(), call = durColor(minutesOf(startIso, endIso)).line, HZ = 0.72; // horizon height within each band
     el.querySelectorAll("canvas").forEach((cv, i) => {
       const p = people[i][1];
       const ctx = dither(cv, (u, v) => {
-        const t = base(d) + u * DAY;
+        const t = winStart + u * DAY;
         if (t >= a && t < z && !hollow) return { v: 1, c: call };
         if (!p) return 0;
         const alt = sunAlt(t, p.lat, p.lon);
@@ -524,7 +714,7 @@ function moment(startIso, endIso, { hollow = false } = {}) {
       const W = cv.clientWidth, H = cv.clientHeight;
       ctx.fillStyle = C.ink4; ctx.fillRect(0, Math.round(H * HZ), W, 1);
       if (hollow) {
-        const x0 = ((a - base(d)) / DAY) * W, x1 = ((z - base(d)) / DAY) * W;
+        const x0 = ((a - winStart) / DAY) * W, x1 = ((z - winStart) / DAY) * W;
         ctx.strokeStyle = C.ink2; ctx.setLineDash([3, 3]); ctx.strokeRect(Math.round(x0) + 0.5, 0.5, Math.max(3, Math.round(x1 - x0)), H - 1);
       }
     });
@@ -542,7 +732,7 @@ function viewDone(args) {
     const a = Date.parse(start), z = Date.parse(end);
     const el = h(`<section class="end"><div>
       <h1 class="display">${moved ? "Moved." : "Booked."}</h1>
-      <p class="when">${dayLabel(a, youTZ())}, ${hm(a, youTZ())}–${hm(z, youTZ())} <span class="u">your time</span></p>
+      <p class="when">${dayLabel(a, youTZ())}, ${formatRange(a, z, youTZ())} <span class="u">your time</span></p>
       ${isoKey(start, end)}
       <p>${moved ? "An updated invite" : "A calendar invite"} is on its way${email ? ` to ${esc(email)}` : ""}. The call link is in it. You can close this page.</p>
       ${manageUrl ? `<div class="acts"><a class="sweep" href="${esc(manageUrl)}">Reschedule or cancel</a><a class="sweep" href="${esc(inviteFile(manageUrl))}" download="invite.ics">Add to calendar (.ics)</a></div>` : ""}</div></section>`);
@@ -557,7 +747,7 @@ function viewManage() {
     const b = S.booking, a = Date.parse(b.start), z = Date.parse(b.end);
     const el = h(`<section class="end"><div>
       <h1 class="display small">Your call<br>with ${esc(firstName())}.</h1>
-      <p class="when">${dayLabel(a, youTZ())}, ${hm(a, youTZ())}–${hm(z, youTZ())} <span class="u">your time</span></p>
+      <p class="when">${dayLabel(a, youTZ())}, ${formatRange(a, z, youTZ())} <span class="u">your time</span></p>
       ${isoKey(b.start, b.end)}
       <p>${b.title && b.title !== "Meeting" ? esc(b.title) + " · " : ""}${hm(a, theoTZ())} for ${esc(firstName())} in ${esc(theoName())}.</p>
       <div id="acts" class="acts"><button class="flood" id="move">Move it <span class="arr">→</span></button><button class="sweep" id="cancel">Cancel the call</button><a class="sweep" href="${esc(inviteFile(location.href))}" download="invite.ics">Add to calendar (.ics)</a></div></div></section>`);

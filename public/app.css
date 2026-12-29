@@ -85,7 +85,7 @@ main:focus { outline: none; }
 .status a, .status button { color: var(--ink); }
 
 /* ---- Days ---- */
-.days { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 64px; padding: 72px var(--pad) 48px; --lbl: 132px; }
+.days { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 64px; padding: 72px var(--pad) 120px; --lbl: 132px; }
 .days .intro { position: sticky; top: 72px; align-self: start; }
 .days h1 { font-size: 80px; }
 .lede { font-size: 21px; color: var(--ink-2); margin-top: 28px; max-width: 24ch; line-height: 1.35; }
@@ -96,22 +96,36 @@ main:focus { outline: none; }
 .axis .hours span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .axis .hours span:first-child { transform: none; }
 .axis .hours span:last-child { transform: translateX(-100%); }
-.row { display: grid; grid-template: 100% / var(--lbl) minmax(0, 1fr); align-items: center; width: 100%; height: 48px; margin-bottom: 18px; }
+.list { user-select: none; -webkit-user-select: none; }
+.row { display: grid; grid-template: 100% / var(--lbl) minmax(0, 1fr); align-items: center; width: calc(100% + 24px); margin-left: -12px; padding: 4px 12px; height: 56px; margin-bottom: 10px; transition: background-color 90ms ease-out; }
 .row.after { margin-top: 54px; }
-.row .lbl { font-size: 15px; white-space: nowrap; }
-.row .bar { position: relative; height: 100%; }
+.row .lbl { font-size: 15px; white-space: nowrap; text-align: left; padding: 6px 0; color: var(--ink); }
+.row .lbl[disabled] { cursor: default; }
+.row .bar { position: relative; height: 100%; touch-action: none; }
+.row.open .bar, .row.open .lbl { cursor: pointer; }
+.row.open:hover, .row.open:focus-within { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.row.open:hover .lbl, .row.open:focus-within .lbl { color: var(--accent-hi); }
+.list.dragging .row.open .bar { cursor: ew-resize; }
 .row canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* The dark edge lifts open time off the sky. */
-.row .free { position: absolute; top: 12px; bottom: 12px; background: var(--accent-hi); box-shadow: 0 0 0 4px var(--bg); transition: top 100ms steps(3), bottom 100ms steps(3); }
-.row .now { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--ink); }
-.row .note { position: absolute; left: 0; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--danger); background: var(--bg); padding: 4px 10px; }
-.row[disabled] { cursor: default; }
+.row .now { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--ink); pointer-events: none; z-index: 2; }
+.row .mid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-4); opacity: .6; pointer-events: none; }
+.row .note { position: absolute; left: 0; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--danger); background: var(--bg); padding: 4px 10px; cursor: pointer; }
 .row.full .lbl { color: var(--ink-4); }
 .row.full canvas { opacity: .3; }
-.row.open:hover .free, .row.open:focus-visible .free { top: 4px; bottom: 4px; }
-.row.open:hover .lbl, .row.open:focus-visible .lbl { color: var(--accent-hi); }
-.row .tip { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--bg); display: flex; align-items: center; padding-left: 8px; color: var(--bg); font-size: 17px; font-weight: 500; pointer-events: none; }
-.row .tip[hidden] { display: none; }
+/* Selected call block on a day-list row: same visual language as the zoomed-in day page. */
+.row .dsel { position: absolute; top: 8px; bottom: 8px; background: var(--accent); color: var(--on-accent); border-left: 1px solid var(--accent-hi); border-right: 1px solid var(--accent-hi); display: flex; align-items: center; padding: 0 8px; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; pointer-events: none; z-index: 1; }
+.row .dsel.cont-r { border-right: none; }
+.row .dsel.cont-l { border-left: none; }
+.row .dsel small { font: 10px var(--mono); text-transform: uppercase; opacity: .82; margin-left: 8px; -webkit-font-smoothing: none; }
+/* Sticky commit bar on the day list when a time is selected. */
+.dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--bg); border-top: 1px solid var(--accent-hi); padding: 16px var(--pad); display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.dock[hidden] { display: none; }
+.dock .t { min-width: 0; font-size: 28px; font-weight: 500; line-height: 1.1; letter-spacing: -0.015em; }
+.dock .t .u { font-size: .45em; color: var(--ink-3); font-weight: 400; margin-left: 8px; }
+.dock .t small { display: block; font: 11px var(--mono); color: var(--ink-3); letter-spacing: .03em; margin-top: 6px; text-transform: uppercase; -webkit-font-smoothing: none; }
+.dock .acts { display: flex; align-items: center; gap: 22px; flex-shrink: 0; }
+.dock .zoom { font-size: 11px; color: var(--ink-2); }
+.dock .zoom:hover { color: var(--ink); }
 
 /* ---- One day ---- */
 .day { padding: 40px var(--pad) 0; }
@@ -138,6 +152,7 @@ main:focus { outline: none; }
 .sel .slab small { display: block; font: 10px var(--mono); text-transform: uppercase; opacity: .8; -webkit-font-smoothing: none; }
 .ghost { position: absolute; pointer-events: none; border: 1px dashed var(--ink-2); }
 .ghost span { position: absolute; top: 4px; left: 6px; font: 10px var(--mono); color: var(--ink-2); text-transform: uppercase; -webkit-font-smoothing: none; white-space: nowrap; }
+.tmid { position: absolute; pointer-events: none; width: 1px; background: var(--ink-4); opacity: .7; }
 .legend { margin-top: 14px; font-size: 11px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 .commit { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 26px; }
 .commit .flood { flex-shrink: 0; }
@@ -220,6 +235,10 @@ main:focus { outline: none; }
   .row { height: 44px; margin-bottom: 14px; }
   .row.after { margin-top: 40px; }
   .row .lbl { font-size: 12px; }
+  .dock { padding: 14px 18px 18px; gap: 14px; }
+  .dock .t { font-size: 20px; }
+  .dock .t .u { display: none; }
+  .dock .acts { gap: 14px; }
   .day { padding-top: 20px; padding-bottom: 150px; }
   .dayhead { flex-direction: column; align-items: flex-start; gap: 4px; margin: 14px 0 18px; }
   .dayhead h1 { font-size: 56px; }

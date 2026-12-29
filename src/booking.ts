@@ -2,7 +2,6 @@ import type { Config } from "./config";
 import type { MeetingType } from "./meeting-types";
 import type { BookingEvent, EventState } from "./ical";
 import { eventSequence } from "./ical";
-import { validateDate } from "./availability";
 import type { Booking } from "./token";
 
 export interface Rules {
@@ -48,16 +47,27 @@ export function validateDuration(
   return null;
 }
 
-const minuteOfDay = (d: Date) => d.getUTCHours() * 60 + d.getUTCMinutes();
+const DAY_MS = 86_400_000;
 const hhmm = (s: string) => {
   const [h, m] = s.split(":").map(Number);
   return h * 60 + m;
 };
 
 /**
+ * Start and end minutes of a working window. When end <= start (e.g. 10:00 to
+ * 02:00, or 00:00 to 00:00 / 24:00), the window wraps past UTC midnight.
+ */
+export function workingSpan(rules: Pick<Rules, "workingHoursStart" | "workingHoursEnd">) {
+  const start = hhmm(rules.workingHoursStart);
+  const rawEnd = hhmm(rules.workingHoursEnd);
+  return { start, end: rawEnd <= start ? rawEnd + 1440 : rawEnd };
+}
+
+/**
  * Whether [start, end) is a bookable window: in the future, within the
- * booking horizon, on a working day, inside working hours. Days and hours
- * are UTC, as in the page.
+ * booking horizon, and fully covered by working hours — including wrap-around
+ * shifts (e.g. 10:00–02:00) and continuous spans across consecutive working
+ * days (e.g. 24-hour days). Days and hours are UTC, as in the page.
  */
 export function validateWindow(
   config: Config,
@@ -68,22 +78,44 @@ export function validateWindow(
 ): string | null {
   if (isNaN(start.getTime()) || start.getUTCSeconds() || start.getUTCMilliseconds())
     return "Invalid slot time";
-  const dateError = validateDate(
-    config,
-    start.toISOString().slice(0, 10),
-    rules.workingDays,
-    now,
-  );
-  if (dateError) return dateError;
   if (start.getTime() <= now.getTime()) return "Cannot book in the past.";
 
-  const length = (end.getTime() - start.getTime()) / 60_000;
-  if (
-    minuteOfDay(start) < hhmm(rules.workingHoursStart) ||
-    minuteOfDay(start) + length > hhmm(rules.workingHoursEnd)
-  )
-    return "Outside working hours.";
-  return null;
+  const { start: winStart, end: winEnd } = workingSpan(rules);
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+
+  const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const maxDayMs = todayMs + config.schedule.maxDaysAhead * DAY_MS;
+  const startDayMs = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
+  const endDayMs = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+
+  // The booking may start on any day up to maxDaysAhead, or inside the
+  // wrap-around tail of maxDaysAhead itself.
+  const maxTailEnd = maxDayMs + winEnd * 60_000;
+  if (startDayMs > maxDayMs && startMs >= maxTailEnd) {
+    return `Cannot book more than ${config.schedule.maxDaysAhead} days ahead.`;
+  }
+
+  // Merge working windows covering [startDay - 1, endDay].
+  const windows: { s: number; e: number }[] = [];
+  for (let dayMs = startDayMs - DAY_MS; dayMs <= endDayMs; dayMs += DAY_MS) {
+    const weekday = new Date(dayMs).getUTCDay();
+    if (!rules.workingDays.includes(weekday)) continue;
+    const w = { s: dayMs + winStart * 60_000, e: dayMs + winEnd * 60_000 };
+    const last = windows[windows.length - 1];
+    if (last && w.s <= last.e) last.e = Math.max(last.e, w.e);
+    else windows.push(w);
+  }
+
+  if (windows.some((w) => w.s <= startMs && endMs <= w.e)) return null;
+
+  // Distinguish a non-working day from being outside hours on a working day.
+  const startDayWorks = rules.workingDays.includes(new Date(startDayMs).getUTCDay());
+  const inPrevTail =
+    rules.workingDays.includes(new Date(startDayMs - DAY_MS).getUTCDay()) &&
+    startMs < startDayMs - DAY_MS + winEnd * 60_000;
+  if (!startDayWorks && !inPrevTail) return "Not a working day.";
+  return "Outside working hours.";
 }
 
 export function bookingSummary(config: Config, booking: Booking): string {

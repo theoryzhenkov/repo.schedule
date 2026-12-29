@@ -110,6 +110,10 @@ function skyBand(p: Place, dayStart: number, start: number, end: number, hollow:
 
 function skies(v: MailView, start: number, end: number, viewer: "guest" | "owner"): string {
   const dayStart = Date.parse(new Date(start).toISOString().slice(0, 10) + "T00:00:00Z");
+  const windowStart =
+    end > dayStart + DAY
+      ? Math.floor((start - 6 * 3600_000) / 3600_000) * 3600_000
+      : dayStart;
   const hollow = v.kind === "cancelled";
   const people = (viewer === "guest" ? [["You", v.guest], [firstName(v.ownerName), v.owner]] : [["You", v.owner], [firstName(v.guestName), v.guest]]) as [string, Place | null][];
   let out = "";
@@ -118,10 +122,12 @@ function skies(v: MailView, start: number, end: number, viewer: "guest" | "owner
     const alt = sunAlt(start, p.lat, p.lon);
     out += `<tr><td class="mono t3" style="padding:16px 0 6px;font-size:11px;color:${L.ink3}">${esc(who.toUpperCase())} &middot; <span class="t1" style="color:${L.ink}">${esc(p.city.toUpperCase())}</span></td>
       <td class="mono t3" align="right" style="padding:16px 0 6px;font-size:11px;color:${L.ink3}"><span class="t1" style="color:${L.ink}">${hm(start, p.timeZone)}</span> &middot; SUN ${alt < 0 ? "&minus;" : ""}${Math.abs(Math.round(alt))}&deg;</td></tr>
-      <tr><td colspan="2">${skyBand(p, dayStart, start, end, hollow)}</td></tr>`;
+      <tr><td colspan="2">${skyBand(p, windowStart, start, end, hollow)}</td></tr>`;
   }
   if (!out) return "";
-  out += `<tr><td class="mono t3" style="padding-top:6px;font-size:10px;color:${L.ink3}">00 UTC</td><td class="mono t3" align="right" style="padding-top:6px;font-size:10px;color:${L.ink3}">24</td></tr>`;
+  const leftLabel = `${hm(windowStart, "UTC").slice(0, 2)} UTC`;
+  const rightLabel = windowStart === dayStart ? "24" : hm(windowStart + DAY, "UTC").slice(0, 2);
+  out += `<tr><td class="mono t3" style="padding-top:6px;font-size:10px;color:${L.ink3}">${leftLabel}</td><td class="mono t3" align="right" style="padding-top:6px;font-size:10px;color:${L.ink3}">${rightLabel}</td></tr>`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${out}</table>`;
 }
 
@@ -156,7 +162,11 @@ function words(v: MailView) {
   const viewerPlace = v.audience === "guest" ? v.guest : v.owner;
   const tz = viewerPlace?.timeZone ?? "UTC";
   const whenLabel = viewerPlace ? "your time" : "UTC";
-  const when = `${dayLabel(s, tz)}, ${hm(s, tz)}\u2013${hm(e, tz)}`;
+  const endDay = dayLabel(e - 1, tz);
+  const when =
+    dayLabel(s, tz) === endDay
+      ? `${dayLabel(s, tz)}, ${hm(s, tz)}\u2013${hm(e, tz)}`
+      : `${dayLabel(s, tz)}, ${hm(s, tz)} \u2013 ${endDay}, ${hm(e, tz)}`;
   const other = v.audience === "guest" ? v.owner : v.guest;
   const otherName = v.audience === "guest" ? owner : guest;
   const otherLine = other ? `${hm(s, other.timeZone)} for ${otherName} in ${other.city}` : `${hm(s, "UTC")}\u2013${hm(e, "UTC")} UTC`;

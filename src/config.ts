@@ -94,12 +94,13 @@ export function loadConfig(): Config {
       return n;
     });
 
-  const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const startRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const endRegex = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
   const workingHoursStart = optional("WORKING_HOURS_START", "09:00");
   const workingHoursEnd = optional("WORKING_HOURS_END", "17:00");
-  if (!timeRegex.test(workingHoursStart))
+  if (!startRegex.test(workingHoursStart))
     throw new Error(`Invalid WORKING_HOURS_START: ${workingHoursStart}`);
-  if (!timeRegex.test(workingHoursEnd))
+  if (!endRegex.test(workingHoursEnd))
     throw new Error(`Invalid WORKING_HOURS_END: ${workingHoursEnd}`);
 
   const slotDurations = optional("SLOT_DURATIONS", "15,30,45,60")

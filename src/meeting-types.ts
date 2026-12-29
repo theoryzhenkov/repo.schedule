@@ -13,7 +13,8 @@ export interface MeetingType {
 }
 
 const RESERVED_SLUGS = ["api", "manage"];
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const START_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const END_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 
 function minutesOf(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -60,7 +61,8 @@ function parseType(raw: unknown, index: number, stepMinutes: number): MeetingTyp
   for (const key of ["workingHoursStart", "workingHoursEnd"] as const) {
     const value = t[key];
     if (value === undefined) continue;
-    if (typeof value !== "string" || !TIME_RE.test(value))
+    const re = key === "workingHoursEnd" ? END_RE : START_RE;
+    if (typeof value !== "string" || !re.test(value))
       throw new Error(`${where}.${key} must be HH:MM`);
     type[key] = value;
   }
@@ -92,7 +94,8 @@ export function parseMeetingTypes(
     seen.add(t.slug);
 
     const start = minutesOf(t.workingHoursStart ?? globals.workingHoursStart);
-    const end = minutesOf(t.workingHoursEnd ?? globals.workingHoursEnd);
+    const rawEnd = minutesOf(t.workingHoursEnd ?? globals.workingHoursEnd);
+    const end = rawEnd <= start ? rawEnd + 1440 : rawEnd;
     if (end - start < t.duration)
       throw new Error(`Meeting type ${t.slug}: working hours are shorter than its duration`);
     if ((end - start) % stepMinutes !== 0)

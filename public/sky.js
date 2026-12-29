@@ -90,9 +90,13 @@ export function hourLabel(ms, tz) {
   return s.endsWith(":00") ? s.slice(0, 2) : s;
 }
 
-/** Who is where: the guest from the browser, located by the zone table. */
+/** Who is where: the guest from the browser (or ?tz= override), located by the zone table. */
 export function guestPlace(zones) {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const override = new URLSearchParams(location.search).get("tz");
+  const tz =
+    (override && (override === "UTC" || override === "Etc/UTC" || zones[override]) ? override : null) ||
+    Intl.DateTimeFormat().resolvedOptions().timeZone ||
+    "UTC";
   if (tz === "UTC" || tz === "Etc/UTC") return { timeZone: "UTC", city: "UTC", lat: 51.48, lon: 0 };
   const c = zones[tz];
   if (c) return { timeZone: tz, city: tz.split("/").pop().replace(/_/g, " "), lat: c[0], lon: c[1] };

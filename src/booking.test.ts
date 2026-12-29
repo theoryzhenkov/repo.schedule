@@ -119,6 +119,30 @@ describe("validateWindow", () => {
     expect(check("2026-12-19T12:00:00Z", 60, r)).toBe("Outside working hours.");
     expect(check("2026-12-15T13:00:00Z", 60, r)).toBe("Not a working day."); // Tuesday
   });
+
+  test("supports wrap-around working hours past UTC midnight", () => {
+    const late = { workingDays: [1, 2, 3, 4, 5], workingHoursStart: "10:00", workingHoursEnd: "02:00" };
+    // Mon 23:00 -> Tue 01:00 (inside Mon's 10:00..02:00 window)
+    expect(check("2026-12-14T23:00:00Z", 120, late)).toBeNull();
+    // Fri 23:00 -> Sat 02:00 (ends exactly at Fri's close)
+    expect(check("2026-12-18T23:00:00Z", 180, late)).toBeNull();
+    // Sat 00:30 -> Sat 01:30 (inside Fri's wrap-around tail, even though Sat is off)
+    expect(check("2026-12-19T00:30:00Z", 60, late)).toBeNull();
+    // Sat 01:30 -> Sat 02:30 (runs past Fri's 02:00 close)
+    expect(check("2026-12-19T01:30:00Z", 60, late)).toBe("Outside working hours.");
+    // Sat 02:00 -> Sat 03:00 (Sat is not a working day, past Fri's tail)
+    expect(check("2026-12-19T02:00:00Z", 60, late)).toBe("Not a working day.");
+  });
+
+  test("supports continuous bookings across consecutive working days", () => {
+    const allDay = { workingDays: [1, 2, 3, 4, 5], workingHoursStart: "00:00", workingHoursEnd: "24:00" };
+    // Mon 22:00 -> Tue 02:00 (4 hours crossing midnight between Mon and Tue)
+    expect(check("2026-12-14T22:00:00Z", 240, allDay)).toBeNull();
+    // Fri 22:00 -> Sat 00:00 (ends at Fri's close)
+    expect(check("2026-12-18T22:00:00Z", 120, allDay)).toBeNull();
+    // Fri 22:00 -> Sat 02:00 (Sat is not a working day)
+    expect(check("2026-12-18T22:00:00Z", 240, allDay)).toBe("Outside working hours.");
+  });
 });
 
 const booking: Booking = {

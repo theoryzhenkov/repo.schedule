@@ -91,8 +91,12 @@ async function slotIsFree(
   end: Date,
   ignore?: { start: string; end: string },
 ): Promise<boolean> {
-  const day = start.toISOString().slice(0, 10);
-  const busy = await getFreeBusy(config, `${day}T00:00:00Z`, `${day}T23:59:59Z`);
+  const pad = config.schedule.bufferMinutes * 60_000;
+  const from = new Date(start.getTime() - pad);
+  const to = new Date(end.getTime() + pad);
+  from.setUTCHours(0, 0, 0, 0);
+  to.setUTCHours(24, 0, 0, 0);
+  const busy = await getFreeBusy(config, from.toISOString(), to.toISOString());
   return isSlotFree(busy, config.schedule.bufferMinutes, start, end, ignore);
 }
 
