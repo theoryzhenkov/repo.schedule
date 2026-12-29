@@ -212,7 +212,7 @@ export function renderMail(v: MailView): RenderedMail {
     w.lede,
     ...(v.notes ? ["", `You agreed to talk about: ${v.notes}`] : []),
     ...(!cancelled && v.callLink ? ["", `Join the call: ${v.callLink}`] : []),
-    ...(!cancelled && v.manageUrl && v.audience === "guest" ? [`Reschedule or cancel: ${v.manageUrl}`] : []),
+    ...(!cancelled && v.manageUrl ? [`Reschedule or cancel: ${v.manageUrl}`] : []),
     ...(cancelled && v.audience === "guest" ? ["", `Book a new time: ${v.publicUrl}`] : []),
     "",
     "--",
@@ -223,7 +223,7 @@ export function renderMail(v: MailView): RenderedMail {
   const actions = cancelled
     ? v.audience === "guest" ? `<p style="margin:28px 0 0;font-size:16px">${link(v.publicUrl, "Book a new time")}</p>` : ""
     : (v.callLink ? button(v.callLink, "Join the call") : "") +
-      (v.manageUrl && v.audience === "guest" ? `<p style="margin:18px 0 0;font-size:15px">${link(v.manageUrl, "Reschedule or cancel")}</p>` : "");
+      (v.manageUrl ? `<p style="margin:18px 0 0;font-size:15px">${link(v.manageUrl, "Reschedule or cancel")}</p>` : "");
 
   const html = `<!doctype html>
 <html lang="en"><head>

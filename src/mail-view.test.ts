@@ -64,7 +64,8 @@ describe("owner notices", () => {
     expect(m.subject).toBe("New booking: Ada Countess");
     expect(m.text).toContain("Tue 22 Dec, 20:00–20:45 your time");
     expect(m.text).toContain("11:00 for Ada in New York");
-    expect(m.html).not.toContain("manage?t=");
+    expect(m.html).toContain("https://schedule.theor.net/manage?t=y");
+    expect(m.text).toContain("Reschedule or cancel: https://schedule.theor.net/manage?t=y");
   });
 });
 
