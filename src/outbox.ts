@@ -50,12 +50,11 @@ async function flush(config: Config, store: Store, senders: Senders, now: () => 
       if (row.mail.audience === "guest")
         await senders.guest(config, {
           id: row.id,
+          bookingId: row.bookingId,
           to: guest,
           mail: row.mail,
-          emailId: row.emailId,
-          onImported: (emailId) => store.imported(row.id, emailId),
         });
-      else await senders.owner(config, { ...row.mail, guest });
+      else await senders.owner(config, { ...row.mail, id: row.id, guest });
       store.sent(row.id);
     } catch (e) {
       const next = nextAttempt(row, now());

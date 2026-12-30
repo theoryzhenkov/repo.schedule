@@ -28,9 +28,9 @@ const workshop = {
 };
 
 const config = {
-  stalwart: { senderEmail: "theor@theor.net" },
   schedule: {
     ownerName: "Theo",
+    ownerEmail: "theor@theor.net",
     workingDays: [1, 2, 3, 4, 5],
     workingHoursStart: "09:00",
     workingHoursEnd: "17:00",

@@ -37,20 +37,19 @@ export function parseReminderMinutes(raw: string): number[] {
 }
 
 export interface Config {
-  stalwart: {
-    /** CalDAV collection URL that bookings are written to. */
-    calendarUrl: string;
-    /** CalDAV collection URLs whose events block slots; includes calendarUrl. */
-    busyCalendarUrls: string[];
-    /** JMAP API endpoint, e.g. http://host:8091/jmap/ */
-    jmapUrl: string;
-    username: string;
-    password: string;
-    /**
-     * Invite organizer and notice From. Must be an address of the account,
-     * or Stalwart does not send invitations.
-     */
-    senderEmail: string;
+  gateway: {
+    /** Base URL of the mail and calendar gateway, e.g. http://host.docker.internal:8096/ */
+    url: string;
+    /** Gateway calendar ID that bookings are written to. */
+    calendar: string;
+    /** Gateway calendar IDs whose busy windows block slots; includes calendar. */
+    busyCalendars: string[];
+    /** ZITADEL issuer URL for client_credentials tokens. */
+    issuer: string;
+    clientId: string;
+    clientSecret: string;
+    /** ZITADEL project ID expected as token audience by the gateway. */
+    audience: string;
   };
   schedule: {
     ownerName: string;
@@ -121,24 +120,26 @@ export function loadConfig(): Config {
     throw new Error("BUFFER_MINUTES must be >= 0");
   const maxDays = parseInt(optional("MAX_DAYS_AHEAD", "30"), 10);
   const port = parseInt(optional("PORT", "3000"), 10);
-  const calendarUrl = collectionUrl(required("STALWART_CALDAV_URL"));
+  const gatewayUrl = collectionUrl(required("GATEWAY_URL"));
+  const calendar = optional("GATEWAY_CALENDAR", "personal").trim();
 
   return {
-    stalwart: {
-      calendarUrl,
-      busyCalendarUrls: [
+    gateway: {
+      url: gatewayUrl,
+      calendar,
+      busyCalendars: [
         ...new Set([
-          calendarUrl,
-          ...optional("STALWART_CALDAV_BUSY_URLS", "")
+          calendar,
+          ...optional("GATEWAY_BUSY_CALENDARS", "")
             .split(",")
-            .filter((u) => u.trim())
-            .map(collectionUrl),
+            .map((c) => c.trim())
+            .filter(Boolean),
         ]),
       ],
-      jmapUrl: collectionUrl(required("STALWART_JMAP_URL")),
-      username: required("STALWART_USERNAME"),
-      password: required("STALWART_PASSWORD"),
-      senderEmail: required("STALWART_SENDER_EMAIL"),
+      issuer: required("ZITADEL_ISSUER").trim().replace(/\/+$/, ""),
+      clientId: required("ZITADEL_CLIENT_ID").trim(),
+      clientSecret: required("ZITADEL_CLIENT_SECRET").trim(),
+      audience: optional("GATEWAY_AUDIENCE", "gateway").trim(),
     },
     schedule: {
       ownerName: required("OWNER_NAME"),

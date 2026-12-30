@@ -2,9 +2,8 @@
 // Stalwart does this for events it schedules; for ours it stays silent, so
 // the app re-reads each upcoming booking at the address it already knows. It
 // never lists the calendar, and has no permission to.
-import { EventGoneError, getEvent, getFreeBusy, type StoredEvent } from "./calendar";
+import { EventGoneError, eventAgent, getEvent, getFreeBusy, type StoredEvent } from "./calendar";
 import type { Config } from "./config";
-import { scheduleAgent } from "./ical";
 import { withLock } from "./lock";
 import { mailsFor } from "./notify";
 import type { BookingRow, Change, Store } from "./store";
@@ -32,8 +31,8 @@ export function ownerChange(row: BookingRow, event: StoredEvent | null): Change 
   const { booking } = row;
   // The event says who mails the guest. If a calendar app dropped our mark,
   // Stalwart has already sent this change and will send the next ones.
-  const agent = event ? (scheduleAgent(event.ics, booking.email) ?? row.agent) : row.agent;
-  const gone = !event || event.status === "CANCELLED" || scheduleAgent(event.ics, booking.email) === null;
+  const agent = event ? (eventAgent(event, booking.email) ?? row.agent) : row.agent;
+  const gone = !event || event.status === "CANCELLED" || eventAgent(event, booking.email) === null;
   const sequence = Math.max(row.sequence + 1, event?.sequence ?? 0);
   if (gone) return { kind: "cancelled", by: "owner", after: { ...row, agent, sequence, status: "CANCELLED" } };
   const previous = { start: booking.start, end: booking.end };
@@ -89,7 +88,7 @@ export async function checkCalendar(config: Config, store: Store, cal: Calendar 
       const change = ownerChange(row, event);
       if (!change) {
         store.found(id);
-        const agent = event && scheduleAgent(event.ics, row.booking.email);
+        const agent = event && eventAgent(event, row.booking.email);
         if (agent && agent !== row.agent) store.save({ ...row, agent });
         return;
       }

@@ -1,8 +1,8 @@
 import { loadConfig, zones } from "./config";
-import { getEvent, getFreeBusy, putEvent, EventGoneError } from "./calendar";
+import { getEvent, getFreeBusy, putEvent, eventAgent, EventGoneError } from "./calendar";
 import { expandAndMergeBusy, isSlotFree, subtractInterval } from "./availability";
 import { fileOwnerNotice } from "./email";
-import { eventSequence, scheduleAgent } from "./ical";
+import { eventSequence } from "./ical";
 import { buildItip } from "./itip";
 import { newRoomName } from "./jitsi";
 import { linksFor } from "./links";
@@ -109,7 +109,11 @@ function flush(): void {
  * store, the intent is recorded first: if the write's outcome is lost, the
  * calendar check settles it (see watch.ts).
  */
-async function applyChange(change: Change, mode: "create" | "update"): Promise<void> {
+async function applyChange(
+  change: Change,
+  mode: "create" | "update",
+  etag?: string,
+): Promise<void> {
   const { booking, sequence, status, agent } = change.after;
   const cancelled = status === "CANCELLED";
   const event = bookingEvent(config, booking, {
@@ -119,7 +123,7 @@ async function applyChange(change: Change, mode: "create" | "update"): Promise<v
     agent,
   });
   store?.begin(change);
-  await putEvent(config, booking.id, event, mode);
+  await putEvent(config, booking.id, event, mode, etag);
   if (!store) {
     await fileOwnerNotice(config, ownerNotice(config, change)).catch((e) =>
       console.error("Owner notice failed:", e),
@@ -306,10 +310,11 @@ async function cancel(link: Booking, body: Record<string, any>): Promise<Respons
           guestPlace: placeFor(link.id, body.timeZone),
           sequence: sequenceAfter(link.id, state.sequence),
           status: "CANCELLED",
-          agent: scheduleAgent(state.ics, link.email) ?? AGENT,
+          agent: eventAgent(state, link.email) ?? AGENT,
         },
       },
       "update",
+      state.etag,
     );
     return json({ success: true, message: "Booking cancelled." });
   } catch (e) {
@@ -368,10 +373,11 @@ async function reschedule(link: Booking, body: Record<string, any>): Promise<Res
           guestPlace: placeFor(moved.id, body.timeZone),
           sequence: sequenceAfter(moved.id, state.sequence),
           status: "CONFIRMED",
-          agent: scheduleAgent(state.ics, moved.email) ?? AGENT,
+          agent: eventAgent(state, moved.email) ?? AGENT,
         },
       },
       "update",
+      state.etag,
     );
     return json({
       success: true,

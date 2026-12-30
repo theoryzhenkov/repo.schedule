@@ -184,7 +184,7 @@ export function bookingEvent(
     end: booking.end,
     organizer: {
       name: config.schedule.ownerName,
-      email: config.stalwart.senderEmail,
+      email: config.schedule.ownerEmail,
     },
     attendee: { name: booking.name, email: booking.email },
     location: opts.callLink,

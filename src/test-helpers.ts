@@ -1,19 +1,18 @@
 // Shared fixtures for tests.
-import { buildEvent } from "./ical";
 import { bookingEvent } from "./booking";
 import type { StoredEvent } from "./calendar";
 import type { Config } from "./config";
-import { parseEventState } from "./ical";
 import type { BookingRow } from "./store";
 
 export const config: Config = {
-  stalwart: {
-    calendarUrl: "http://mail.test/dav/cal/theo/default/",
-    busyCalendarUrls: ["http://mail.test/dav/cal/theo/default/"],
-    jmapUrl: "http://mail.test/jmap/",
-    username: "theo",
-    password: "x",
-    senderEmail: "theo@theor.net",
+  gateway: {
+    url: "http://gateway.test/",
+    calendar: "personal",
+    busyCalendars: ["personal"],
+    issuer: "https://id.test",
+    clientId: "schedule",
+    clientSecret: "secret",
+    audience: "gateway",
   },
   schedule: {
     ownerName: "Theo Ryzhenkov",
@@ -59,8 +58,24 @@ export function sampleRow(over: Partial<BookingRow["booking"]> = {}, row: Partia
   };
 }
 
-/** The event as the app would have stored it, optionally edited. */
-export function stored(row: BookingRow, edit: (ics: string) => string = (s) => s): StoredEvent {
-  const ics = edit(buildEvent(bookingEvent(config, row.booking, { sequence: row.sequence, agent: row.agent })));
-  return { ...parseEventState(ics), ics };
+/** The event as the gateway would return it, optionally edited. */
+export function stored(
+  row: BookingRow,
+  edit: (event: StoredEvent) => StoredEvent = (e) => e,
+): StoredEvent {
+  const base: StoredEvent = {
+    start: row.booking.start,
+    end: row.booking.end,
+    status: row.status,
+    sequence: row.sequence,
+    etag: `"etag-${row.sequence}"`,
+    attendees: [
+      {
+        name: row.booking.name,
+        email: row.booking.email,
+        invite: row.agent !== "CLIENT",
+      },
+    ],
+  };
+  return edit(base);
 }

@@ -20,7 +20,6 @@ function setup(fail: () => boolean) {
       {
         guest: async (_c, m) => {
           guest.push(m);
-          m.onImported("email-1");
           if (fail()) throw new Error("relay down");
         },
         owner: async (_c, n) => void owner.push(n),
@@ -64,7 +63,7 @@ describe("outbox", () => {
       await t.run();
       expect(t.guest).toHaveLength(2);
       expect(t.guest[1].id).toBe(t.guest[0].id);
-      expect(t.guest.map((g) => g.emailId)).toEqual([null, "email-1"]);
+      expect(t.guest[1].bookingId).toBe(t.guest[0].bookingId);
     }));
 
   test("gives up after half an hour and tells the owner, with the file to forward", () =>

@@ -1,61 +1,25 @@
 import type { Config } from "./config";
-import { stalwartAuthHeader } from "./stalwart";
-import {
-  buildEvent,
-  parseFreeBusy,
-  toICalUtc,
-  type BookingEvent,
-  parseEventState,
-  type BusyPeriod,
-  type EventState,
+import { gatewayFetch } from "./gateway";
+import type {
+  BookingEvent,
+  BusyPeriod,
+  EventState,
 } from "./ical";
+
+export type ScheduleAgent = "CLIENT" | "SERVER";
 
 export type { BusyPeriod };
 
-const TIMEOUT_MS = 15_000;
-
-async function freeBusyFor(
-  config: Config,
-  calendarUrl: string,
-  timeMin: string,
-  timeMax: string,
-): Promise<BusyPeriod[]> {
-  const body = `<?xml version="1.0" encoding="utf-8"?>
-<c:free-busy-query xmlns:c="urn:ietf:params:xml:ns:caldav">
-  <c:time-range start="${toICalUtc(timeMin)}" end="${toICalUtc(timeMax)}"/>
-</c:free-busy-query>`;
-
-  const res = await fetch(calendarUrl, {
-    method: "REPORT",
-    headers: {
-      Authorization: stalwartAuthHeader(config),
-      "Content-Type": "application/xml; charset=utf-8",
-      Depth: "1",
-    },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    body,
-  });
-
-  if (!res.ok) {
-    throw new Error(
-      `free-busy-query on ${calendarUrl} failed: ${res.status} ${await res.text()}`,
-    );
-  }
-  return parseFreeBusy(await res.text());
+export interface StoredAttendee {
+  name: string;
+  email: string;
+  /** Whether the mail server writes to this attendee; false means the app does. */
+  invite: boolean;
 }
 
-/** Busy periods across every configured busy calendar. */
-export async function getFreeBusy(
-  config: Config,
-  timeMin: string,
-  timeMax: string,
-): Promise<BusyPeriod[]> {
-  const perCalendar = await Promise.all(
-    config.stalwart.busyCalendarUrls.map((url) =>
-      freeBusyFor(config, url, timeMin, timeMax),
-    ),
-  );
-  return perCalendar.flat();
+export interface StoredEvent extends EventState {
+  etag: string;
+  attendees: StoredAttendee[];
 }
 
 /** An update hit a missing event: the owner deleted it, or it never existed. */
@@ -65,52 +29,170 @@ export class EventGoneError extends Error {
   }
 }
 
-export interface StoredEvent extends EventState {
-  ics: string;
+/** Who mails the guest for this event, or null if the guest is no longer an attendee. */
+export function eventAgent(
+  event: StoredEvent,
+  email: string,
+): ScheduleAgent | null {
+  const attendee = event.attendees.find(
+    (a) => a.email.toLowerCase() === email.toLowerCase(),
+  );
+  if (!attendee) return null;
+  return attendee.invite ? "SERVER" : "CLIENT";
+}
+
+interface GatewayEvent {
+  start: string;
+  end: string;
+  status: "confirmed" | "tentative" | "cancelled";
+  sequence: number;
+  attendees: StoredAttendee[];
+}
+
+function toStoredEvent(data: GatewayEvent, etag: string): StoredEvent {
+  const status =
+    data.status === "cancelled"
+      ? "CANCELLED"
+      : data.status === "tentative"
+        ? "TENTATIVE"
+        : "CONFIRMED";
+  return {
+    start: new Date(data.start).toISOString(),
+    end: new Date(data.end).toISOString(),
+    status,
+    sequence: data.sequence,
+    etag,
+    attendees: data.attendees ?? [],
+  };
+}
+
+async function busyWindowsFor(
+  config: Config,
+  calendar: string,
+  timeMin: string,
+  timeMax: string,
+): Promise<BusyPeriod[]> {
+  const params = new URLSearchParams({
+    from: timeMin,
+    to: timeMax,
+    view: "windows",
+  });
+  const res = await gatewayFetch(
+    config,
+    `/v1/calendars/${encodeURIComponent(calendar)}/events?${params.toString()}`,
+  );
+  if (!res.ok) {
+    throw new Error(
+      `Gateway busy windows on ${calendar} failed: ${res.status} ${await res.text()}`,
+    );
+  }
+  const body = (await res.json()) as { windows: BusyPeriod[] };
+  return body.windows.map((w) => ({
+    start: new Date(w.start).toISOString(),
+    end: new Date(w.end).toISOString(),
+  }));
+}
+
+/** Busy periods across every configured busy calendar. */
+export async function getFreeBusy(
+  config: Config,
+  timeMin: string,
+  timeMax: string,
+): Promise<BusyPeriod[]> {
+  const perCalendar = await Promise.all(
+    config.gateway.busyCalendars.map((cal) =>
+      busyWindowsFor(config, cal, timeMin, timeMax),
+    ),
+  );
+  return perCalendar.flat();
 }
 
 /** The stored event's current state; throws EventGoneError on 404. */
-export async function getEvent(config: Config, id: string): Promise<StoredEvent> {
-  const res = await fetch(new URL(`${id}.ics`, config.stalwart.calendarUrl), {
-    headers: { Authorization: stalwartAuthHeader(config) },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+export async function getEvent(
+  config: Config,
+  id: string,
+): Promise<StoredEvent> {
+  const cal = encodeURIComponent(config.gateway.calendar);
+  const res = await gatewayFetch(
+    config,
+    `/v1/calendars/${cal}/events/${encodeURIComponent(id)}`,
+  );
   if (res.status === 404) throw new EventGoneError();
   if (!res.ok) {
     throw new Error(`Get event failed: ${res.status} ${await res.text()}`);
   }
-  const ics = await res.text();
-  return { ...parseEventState(ics), ics };
+  const etag = res.headers.get("ETag") ?? "";
+  return toStoredEvent((await res.json()) as GatewayEvent, etag);
 }
 
 /**
- * Store a booking event at `<id>.ics` in the owner's calendar. The CalDAV
- * server (Stalwart) emails the attendee an invitation, update or
- * cancellation, unless the event's agent is CLIENT: then the app does.
+ * Create or update a booking event via the gateway.
  *
- * "create" refuses to overwrite; "update" refuses to create, so a stale link
- * cannot bring back an event the owner deleted (throws EventGoneError).
+ * "create" uses POST with an Idempotency-Key and refuses to overwrite;
+ * "update" uses PATCH with If-Match so a stale link cannot resurrect an event
+ * the owner deleted (throws EventGoneError on 404).
  */
 export async function putEvent(
   config: Config,
   id: string,
   event: BookingEvent,
   mode: "create" | "update",
+  etag?: string,
 ): Promise<void> {
-  const url = new URL(`${id}.ics`, config.stalwart.calendarUrl);
-  const res = await fetch(url, {
-    method: "PUT",
-    headers: {
-      Authorization: stalwartAuthHeader(config),
-      "Content-Type": "text/calendar; charset=utf-8",
-      ...(mode === "create" ? { "If-None-Match": "*" } : { "If-Match": "*" }),
-    },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    body: buildEvent(event),
-  });
+  const cal = encodeURIComponent(config.gateway.calendar);
+  const status = event.status === "CANCELLED" ? "cancelled" : "confirmed";
 
-  if (mode === "update" && res.status === 412) throw new EventGoneError();
+  if (mode === "create") {
+    const res = await gatewayFetch(config, `/v1/calendars/${cal}/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": `create-${id}`,
+      },
+      body: JSON.stringify({
+        id,
+        title: event.summary,
+        description: event.description,
+        location: event.location ?? null,
+        start: event.start,
+        end: event.end,
+        status,
+        sequence: event.sequence,
+        attendees: [{ name: event.attendee.name, email: event.attendee.email }],
+        invite: event.agent !== "CLIENT",
+        reminders: event.reminderMinutes,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Create event failed: ${res.status} ${await res.text()}`);
+    }
+    return;
+  }
+
+  const currentEtag = etag ?? (await getEvent(config, id)).etag;
+  const res = await gatewayFetch(
+    config,
+    `/v1/calendars/${cal}/events/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": currentEtag,
+      },
+      body: JSON.stringify({
+        title: event.summary,
+        description: event.description,
+        location: event.location ?? null,
+        start: event.start,
+        end: event.end,
+        status,
+        sequence: event.sequence,
+        reminders: event.reminderMinutes,
+      }),
+    },
+  );
+  if (res.status === 404) throw new EventGoneError();
   if (!res.ok) {
-    throw new Error(`Put event failed: ${res.status} ${await res.text()}`);
+    throw new Error(`Update event failed: ${res.status} ${await res.text()}`);
   }
 }

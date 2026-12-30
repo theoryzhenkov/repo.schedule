@@ -28,7 +28,11 @@ function setup(row = sampleRow()) {
   const mails = () => store.due(NOW + 1e9).map((r) => r.mail);
   return { store, state, check, mails, row };
 }
-const move = (ics: string) => ics.replace("DTSTART:20270105T160000Z", "DTSTART:20270106T170000Z").replace("DTEND:20270105T164500Z", "DTEND:20270106T174500Z");
+const move = (e: StoredEvent): StoredEvent => ({
+  ...e,
+  start: "2027-01-06T17:00:00.000Z",
+  end: "2027-01-06T17:45:00.000Z",
+});
 
 const log = console.log, err = console.error;
 const hush = () => ((console.log = () => {}), (console.error = () => {}));
@@ -101,7 +105,10 @@ describe("owner edits", () => {
 
   it("stays quiet when a calendar app dropped our mark: Stalwart has mailed", async () => {
     const t = setup();
-    t.state.event = stored(t.row, (s) => move(s).replace(";SCHEDULE-AGENT=CLIENT", ""));
+    t.state.event = stored(t.row, (e) => ({
+      ...move(e),
+      attendees: e.attendees.map((a) => ({ ...a, invite: true })),
+    }));
     await t.check();
     expect(t.mails()).toEqual([]);
     expect(t.store.get("b1")!.agent).toBe("SERVER");
@@ -113,7 +120,7 @@ describe("owner edits", () => {
 
   it("a guest's reply is not an owner edit", async () => {
     const t = setup();
-    t.state.event = stored(t.row, (s) => s.replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED"));
+    t.state.event = stored(t.row, (e) => ({ ...e, etag: '"etag-reply"' }));
     await t.check();
     expect(t.mails()).toEqual([]);
   });
