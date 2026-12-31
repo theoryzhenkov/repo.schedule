@@ -4,7 +4,7 @@
 //               actions: [{ click | eval | wait | hover | fill: [sel, value] | key }] }]
 const PW =
   process.env.PLAYWRIGHT_CORE ||
-  "/Users/theor/local/theornet/prj.theornet/repo.theornet/node_modules/playwright-core";
+  "/Users/theor/local/area.apps/prj.theornet/repo.theornet/node_modules/playwright-core";
 const { chromium } = require(PW);
 const fs = require("fs");
 const path = require("path");

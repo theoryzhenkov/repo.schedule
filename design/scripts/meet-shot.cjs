@@ -2,7 +2,7 @@
 // adding brandingDataUrl to the page's config in the browser only.
 //   node design/scripts/meet-shot.cjs <app url> <room> <out dir>
 const { chromium } = require(
-  process.env.PLAYWRIGHT_CORE || "/Users/theor/local/theornet/prj.theornet/repo.theornet/node_modules/playwright-core",
+  process.env.PLAYWRIGHT_CORE || "/Users/theor/local/area.apps/prj.theornet/repo.theornet/node_modules/playwright-core",
 );
 const [app, room, out] = process.argv.slice(2);
 (async () => {
