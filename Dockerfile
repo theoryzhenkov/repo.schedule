@@ -1,4 +1,5 @@
-FROM oven/bun:1-alpine
+ARG BUN_VERSION
+FROM oven/bun:${BUN_VERSION}-alpine
 
 WORKDIR /app
 COPY package.json bun.lock ./
