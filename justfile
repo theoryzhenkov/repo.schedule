@@ -20,7 +20,7 @@ check: typecheck
     nixfmt --check flake.nix
 
 docker-build:
-    docker build -t schedule-theor-net .
+    docker build $(docker-args) -t schedule-theor-net .
 
 docker-run: docker-build
     docker run --rm --env-file .env -p 3000:3000 schedule-theor-net
